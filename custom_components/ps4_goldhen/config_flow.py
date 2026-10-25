@@ -196,6 +196,7 @@ class PS4GoldHENConfigFlow(_PairSteps, config_entries.ConfigFlow, domain=DOMAIN)
     """Handle the initial setup flow for PS4 GoldHEN."""
 
     VERSION = 1
+    MINOR_VERSION = 2  # 1.2: entity unique IDs use the entry ID (async_migrate_entry moves older entries)
 
     @staticmethod
     @callback

@@ -101,6 +101,8 @@ async def async_detail(hass: HomeAssistant, entry_id: str, title_id: str) -> dic
     behind = game_session.suspended(hass, entry_id)
     return {
         "title_id": tid, "name": names[tid], "kind": _kind(game_map, tid), "cover": _cover(data, tid), "info": info, "play": play,
+        # Launch asks first when it closes the open game: homebrew under Apps can still run as a game
+        "runs_as_game": db.runs_as_game(game_map, tid),
         "suspended": {"title_id": behind, "name": names.get(behind, behind)} if behind else None,
         "saves": _saves(await save_backup.async_list(hass, entry_id), tid) if saves_on else None,
         "saves_settings": save_backup.settings_view(hass, sv) if sv is not None else None,

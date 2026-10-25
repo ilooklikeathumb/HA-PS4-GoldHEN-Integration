@@ -492,7 +492,7 @@ class GlueTests(unittest.TestCase):
                                                           "started": T0.isoformat(), "playing": True})
         self.left(GAME_D, T0 + mins(2))
         self.assertFalse(session.extra_state_attributes["playing"])
-        self.assertEqual(today._attr_unique_id, "ps4_goldhen_192.0.2.121_play_time_today")
+        self.assertEqual(today._attr_unique_id, "ps4_goldhen_E1_play_time_today")
         self.assertEqual(today._attr_state_class, "TOTAL_INCREASING")
         self.assertIsNone(getattr(session, "_attr_state_class", None))
         other = sensor_mod.PS4PlayTimeTodaySensor(types.SimpleNamespace(entry_id="E9", data={"ps4_host": "x"}))
@@ -509,7 +509,7 @@ class GlueTests(unittest.TestCase):
             self.assertEqual(ent._attr_native_unit_of_measurement, "HOURS")  # the stub names enum members
             self.assertIsNone(getattr(ent, "_attr_suggested_display_precision", None))
         self.assertEqual([e._attr_unique_id for e in (week, month)],
-                         ["ps4_goldhen_192.0.2.121_play_time_7_days", "ps4_goldhen_192.0.2.121_play_time_30_days"])
+                         ["ps4_goldhen_E1_play_time_7_days", "ps4_goldhen_E1_play_time_30_days"])
         self.assertIsNone(getattr(week, "_attr_state_class", None))  # statistics come from Play time today only
         b = pt.runtime(self.hass, "E1").book
         today_iso = b.local_day(T0).isoformat()

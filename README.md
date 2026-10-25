@@ -79,7 +79,8 @@ Both use the domain `ps4_goldhen`, so this one replaces Tech-Morph's in place.
 5. The last dialog names the device after the console (*Settings → System → System Information → Name* on the PS4)
    and asks for an area. Rename it there if you like: the entity IDs follow that name.
 
-Give the PS4 a fixed IP (a DHCP reservation in your router) if you can. Repeat for each console.
+Give the PS4 a fixed IP (a DHCP reservation in your router) if you can. HA follows an IP change on its own network.
+Repeat for each console.
 
 ## Pair for wake from rest (optional)
 

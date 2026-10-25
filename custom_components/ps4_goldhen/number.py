@@ -12,8 +12,8 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import fan
-from .const import CONF_PS4_HOST, DOMAIN
-from .entity import ps4_device_info
+from .const import DOMAIN
+from .entity import entity_unique_id, ps4_device_info
 
 
 async def async_setup_entry(
@@ -43,7 +43,7 @@ class PS4FanTargetNumber(CoordinatorEntity, RestoreNumber):
         super().__init__(coordinator)
         self._entry = entry
         # unique ID says fan_threshold (the community's name for the value)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_fan_threshold"
+        self._attr_unique_id = entity_unique_id(entry, "fan_threshold")
         self._attr_device_info = ps4_device_info(entry)
 
     async def async_added_to_hass(self) -> None:

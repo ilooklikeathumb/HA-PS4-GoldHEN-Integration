@@ -15,14 +15,11 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     DOMAIN,
-    CONF_PS4_HOST,
     POWER_ON,
-    SENSOR_CURRENT_GAME,
     SENSOR_CPU_TEMP,
     SENSOR_SOC_TEMP,
     SENSOR_TITLE_ID,
     SENSOR_GAME_NAME,
-    SENSOR_GAME_COVER,
     SENSOR_SOC_POWER,
     SENSOR_CPU_POWER,
     SENSOR_GPU_POWER,
@@ -35,7 +32,7 @@ from .const import (
     POWER_OFF,
     POWER_REST,
 )
-from .entity import ps4_device_info
+from .entity import entity_unique_id, ps4_device_info
 from . import live_sensors
 from . import play_time
 
@@ -105,7 +102,7 @@ class PS4FTPStatusSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_ftp_status"
+        self._attr_unique_id = entity_unique_id(entry, "ftp_status")
         self._attr_device_info = ps4_device_info(entry)
 
     @property
@@ -135,7 +132,7 @@ class PS4CurrentGameSensor(CoordinatorEntity, RestoreEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_current_game"
+        self._attr_unique_id = entity_unique_id(entry, "current_game")
         self._attr_device_info = ps4_device_info(entry)
         self._entry_id = entry.entry_id
         self._pi_state: str | None = None
@@ -253,7 +250,7 @@ class PS4StatusSensor(CoordinatorEntity, RestoreEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_status"
+        self._attr_unique_id = entity_unique_id(entry, "status")
         self._attr_device_info = ps4_device_info(entry)
         self._entry_id = entry.entry_id
 
@@ -290,7 +287,7 @@ class PS4CPUTempSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_cpu_temp"
+        self._attr_unique_id = entity_unique_id(entry, "cpu_temp")
         self._attr_device_info = ps4_device_info(entry)
         self._entry_id = entry.entry_id
 
@@ -316,7 +313,7 @@ class PS4SoCTempSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_soc_temp"
+        self._attr_unique_id = entity_unique_id(entry, "soc_temp")
         self._attr_device_info = ps4_device_info(entry)
         self._entry_id = entry.entry_id
 
@@ -342,7 +339,7 @@ class PS4SoCPowerSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_soc_power"
+        self._attr_unique_id = entity_unique_id(entry, "soc_power")
         self._attr_device_info = ps4_device_info(entry)
 
     @property
@@ -361,7 +358,7 @@ class PS4CPUPowerSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_cpu_power"
+        self._attr_unique_id = entity_unique_id(entry, "cpu_power")
         self._attr_device_info = ps4_device_info(entry)
 
     @property
@@ -380,7 +377,7 @@ class PS4GPUPowerSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_gpu_power"
+        self._attr_unique_id = entity_unique_id(entry, "gpu_power")
         self._attr_device_info = ps4_device_info(entry)
 
     @property
@@ -399,7 +396,7 @@ class PS4TotalPowerSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_total_power"
+        self._attr_unique_id = entity_unique_id(entry, "total_power")
         self._attr_device_info = ps4_device_info(entry)
 
     @property
@@ -416,7 +413,7 @@ class PS4FanDutySensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_fan_duty"
+        self._attr_unique_id = entity_unique_id(entry, "fan_duty")
         self._attr_device_info = ps4_device_info(entry)
         self._entry_id = entry.entry_id
 
@@ -439,7 +436,7 @@ class PS4FWVersionSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_fw_version"
+        self._attr_unique_id = entity_unique_id(entry, "fw_version")
         self._attr_device_info = ps4_device_info(entry)
 
     @property
@@ -456,7 +453,7 @@ class PS4HWModelSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_hw_model"
+        self._attr_unique_id = entity_unique_id(entry, "hw_model")
         self._attr_device_info = ps4_device_info(entry)
 
     @property
@@ -475,7 +472,7 @@ class PS4ConsoleIDSensor(CoordinatorEntity, SensorEntity):
 
     def __init__(self, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_console_id"
+        self._attr_unique_id = entity_unique_id(entry, "console_id")
         self._attr_device_info = ps4_device_info(entry)
 
     @property
@@ -514,7 +511,7 @@ class _PlayTimeSensor(_PlayTimeUpdates, SensorEntity):
 
     def __init__(self, entry: ConfigEntry) -> None:
         self._entry_id = entry.entry_id
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_{self._attr_translation_key}"
+        self._attr_unique_id = entity_unique_id(entry, self._attr_translation_key)
         self._attr_device_info = ps4_device_info(entry)
 
 

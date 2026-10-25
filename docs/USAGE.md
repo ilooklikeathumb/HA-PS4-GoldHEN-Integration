@@ -9,7 +9,7 @@ Per console, on its device page:
 
 | Entity | What it is |
 |---|---|
-| Media player | Main control: state, game, cover, turn on / off, start a game. The source list and the media browser list the console's games and installed apps (Apollo, Itemzflow…; built-in apps such as the Internet Browser aren't listed); the media browser also has the signed-in user's home-screen folders. Picking one starts it; from rest mode HA wakes the console and signs in the paired user first. A game closes the running game first; an app never does (the console asks on the TV if it has to). `off` covers rest and fully off; the `power_state` attribute says which. Covers are each console's own icons, as its home screen shows them (custom or restyled icons included). HA reads the game list and the covers it doesn't have about 90 s after the console wakes (once someone is signed in) and every hour while it's on, and fetches an icon again when it changed on the console. |
+| Media player | Main control: state, game, cover, turn on / off, start a game. The source list and the media browser list the console's games and installed apps (Apollo, Itemzflow…; built-in apps such as the Internet Browser aren't listed); the media browser also has the signed-in user's home-screen folders. Homebrew packaged as a game is listed under Apps; a store app packaged as one (YouTube) stays under Games. Picking one starts it; from rest mode HA wakes the console and signs in the paired user first. A game (homebrew packaged as one included) closes the running game first; an app never does (the console asks on the TV if it has to). `off` covers rest and fully off; the `power_state` attribute says which. Covers are each console's own icons, as its home screen shows them (custom or restyled icons included). HA reads the game list and the covers it doesn't have about 90 s after the console wakes (once someone is signed in) and every hour while it's on (the Content tab and the media browser wait for the same 90 s before they fetch a missing cover), and fetches an icon again when it changed on the console. |
 | Status | Playing / Home screen / Rest mode / Off / Not responding. Use this in automations. Not responding = the console is on, but its log has been silent for 5 minutes and it hasn't answered two DDP checks a minute apart: it froze. The media player then reads unknown (its `not_responding` attribute is true) and play time stops. It clears when the console answers again or is seen off. |
 | Current game | The running game's name as plain text. |
 | Game cover | The running game's cover as an image entity. |
@@ -119,8 +119,6 @@ GoldHEN's servers are small and easy to knock over. The integration follows thes
 ## Known issues
 
 - The bundled payloads weren't part of any test.
-- Not seen on a console yet, only in tests: Fan control off putting back the earlier target; HA re-sending the fan
-  target after the console resets it.
 - A frozen console reads Not responding about 6 minutes after it went silent; its play time counts until then.
 - The panel's FTP upload fails above ~16 MB.
 

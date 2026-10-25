@@ -1,7 +1,6 @@
 """WebSocket API handlers for PS4 GoldHEN FTP file browser + Klog stream."""
 from __future__ import annotations
 
-import asyncio
 import ftplib
 import io
 from typing import Any
@@ -78,13 +77,6 @@ def _ftp_put_text(host: str, port: int, path: str, content: str) -> None:
         ftp.connect(host, port, timeout=_FTP_TIMEOUT)
         ftp.login()
         ftp.storbinary(f"STOR {path}", buffer)
-
-
-def _safe_int(s: str) -> int:
-    try:
-        return int(s)
-    except (ValueError, TypeError):
-        return 0
 
 
 @callback

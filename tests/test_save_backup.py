@@ -8,7 +8,7 @@ test_save_files.py (a 12.00 Pro's user).
 import asyncio
 import copy
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 import importlib
 from pathlib import Path
 import sys
@@ -22,7 +22,7 @@ COMP = ROOT / "custom_components/ps4_goldhen"
 PKG = "ps4_save_backup_test_pkg"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_capture_files import FakeFTP  # noqa: E402
-from test_save_files import (OTHER, GAME_C, UID, WritableFTP, add_save_db, epoch, save_console,  # noqa: E402
+from test_save_files import (OTHER, GAME_C, UID, WritableFTP, add_save_db, save_console,  # noqa: E402
                              write_save)
 
 _SAVED: dict = {}  # sys.modules entries replaced while save_backup.py imports; put back after (other tests' stubs)

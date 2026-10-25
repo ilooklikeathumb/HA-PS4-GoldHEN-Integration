@@ -448,5 +448,63 @@ class RestoreTests(unittest.TestCase):
         self.assertIsNone(sm.power_state)
 
 
+HOME_FOCUS = "<118>[SL] AppFocusChanged [CUSA90007] -> [NPXS20001]"
+
+
+class SuspendedKnownTests(unittest.TestCase):
+    """`suspended_known`: HA saw the console turn on and go into rest, so `suspended_title_id` is all rest left
+    suspended (turn on skips the resume payload when that's nothing)."""
+
+    def watched(self):
+        sm = KlogStateMachine()
+        sm.klog_connected = True
+        sm.on_klog_connected(0.0)
+        feed(sm, [KEEPING] + WAKE)  # HA joined in rest, then saw the wake
+        return sm
+
+    def test_rest_from_the_home_screen_knows_nothing_is_suspended(self):
+        sm = self.watched()
+        feed(sm, ENTER_REST)
+        snap = sm.snapshot()
+        self.assertEqual((snap["power_state"], snap["suspended_known"], snap["suspended_title_id"]),
+                         ("rest", True, None))
+
+    def test_rest_from_a_game_knows_the_game(self):
+        sm = self.watched()
+        feed(sm, [GAME_FOCUS] + REST_FROM_GAME)
+        self.assertEqual((sm.suspended_known, sm.suspended_title_id), (True, "CUSA90007"))
+
+    def test_game_left_behind_the_home_screen_is_known(self):  # PS button, then rest from the home screen
+        sm = self.watched()
+        feed(sm, [GAME_FOCUS, HOME_FOCUS] + ENTER_REST)
+        self.assertEqual((sm.suspended_known, sm.suspended_title_id), (True, "CUSA90007"))
+
+    def test_ha_joined_while_on_is_unknown(self):  # a game suspended before HA joined would be invisible
+        sm = KlogStateMachine()
+        feed(sm, [POWER_MODE] + ENTER_REST)
+        self.assertEqual((sm.power_state, sm.suspended_known), ("rest", False))
+
+    def test_ha_joined_in_rest_is_unknown(self):
+        sm = KlogStateMachine()
+        feed(sm, [KEEPING])
+        self.assertEqual((sm.power_state, sm.suspended_known), ("rest", False))
+
+    def test_off_is_unknown_and_a_cold_boot_counts_as_seen(self):
+        sm = self.watched()
+        sm.klog_connected = False
+        sm.on_klog_unreachable()
+        self.assertEqual((sm.power_state, sm.suspended_known), ("off", False))
+        sm.klog_connected = True
+        sm.on_klog_connected(100.0)
+        sm.tick(100.0 + GRACE)  # power on + GoldHEN loaded: klog up, no rest heartbeat
+        feed(sm, ENTER_REST)
+        self.assertEqual((sm.suspended_known, sm.suspended_title_id), (True, None))
+
+    def test_next_wake_keeps_it_until_the_next_rest(self):  # turn on reads it after the wake + login
+        sm = self.watched()
+        feed(sm, [GAME_FOCUS] + REST_FROM_GAME + WAKE)
+        self.assertEqual((sm.power_state, sm.suspended_known, sm.suspended_title_id), ("on", True, "CUSA90007"))
+
+
 if __name__ == "__main__":
     unittest.main()

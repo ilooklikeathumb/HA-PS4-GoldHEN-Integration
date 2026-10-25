@@ -18,8 +18,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import dt as dt_util
 
 from . import save_backup
-from .const import DOMAIN
-from .entity import ps4_device_info
+from .entity import entity_unique_id, ps4_device_info
 
 
 class _SaveBackupEntity:
@@ -32,7 +31,7 @@ class _SaveBackupEntity:
     def _setup(self, entry: ConfigEntry, key: str) -> None:
         self._entry = entry
         self._entry_id = entry.entry_id
-        self._attr_unique_id = f"{DOMAIN}_{entry.entry_id}_{key}"
+        self._attr_unique_id = entity_unique_id(entry, key)
         self._attr_device_info = ps4_device_info(entry)
 
     async def async_added_to_hass(self) -> None:

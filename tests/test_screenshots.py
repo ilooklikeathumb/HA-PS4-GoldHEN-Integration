@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 COMP = ROOT / "custom_components/ps4_goldhen"
 PKG = "ps4_screenshots_test_pkg"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_capture_files import FakeConsole, FakeFTP, live_like_console  # noqa: E402
+from test_capture_files import FakeFTP, live_like_console  # noqa: E402
 
 
 _SAVED: dict = {}  # sys.modules entries replaced while screenshots.py imports; put back after (other tests' stubs)

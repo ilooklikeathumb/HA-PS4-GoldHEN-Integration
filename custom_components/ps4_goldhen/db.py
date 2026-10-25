@@ -13,12 +13,13 @@ import io
 import json
 import logging
 import os
+import re
 import sqlite3
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from .const import APP_DB_REMOTE, APP_DB_LOCAL, DEFAULT_FTP_PORT
+from .const import APP_DB_REMOTE, APP_DB_LOCAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -183,9 +184,24 @@ def _listed(tid: str, info: dict[str, Any]) -> bool:
     return info.get("ui_category") in ("game", "app") and not _built_in(tid, info)
 
 
+# title IDs of real games: PS4 store and disc games (CUSA…) and the PS2 / PS1 discs that game conversions keep
+# (SLUS…, SCES…). Homebrew picks its own, and much of it is packaged as a game.
+_GAME_TITLE_ID = re.compile(r"(CUSA|S[CL][A-Z]{2})\d{5}")
+
+
 def is_app(game_map: dict[str, dict[str, Any]], tid: str) -> bool:
-    """The title is an app (Apollo, Spotify…), not a game."""
-    return (game_map.get(tid) or {}).get("ui_category") == "app"
+    """Listed under Apps, not Games: what the console labels an app (Apollo, Spotify…), and homebrew it labels a game
+    (a title ID that isn't a real game's). A store app packaged as a game (YouTube) has a real game's ID and stays
+    under Games."""
+    info = game_map.get(tid) or {}
+    ui_category = info.get("ui_category")
+    return ui_category == "app" or (ui_category == "game" and not _GAME_TITLE_ID.fullmatch(tid))
+
+
+def runs_as_game(game_map: dict[str, dict[str, Any]], tid: str) -> bool:
+    """The console runs the title as a game (its own label, homebrew packaged as a game included): starting it closes
+    the game that's open, and a game starting closes it. An app never closes anything. Not in app.db = a game."""
+    return (game_map.get(tid) or {}).get("ui_category") != "app"
 
 
 def is_built_in(game_map: dict[str, dict[str, Any]], tid: str) -> bool:

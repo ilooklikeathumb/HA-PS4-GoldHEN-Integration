@@ -52,9 +52,9 @@ DDP 987 (setup, each klog connect, stale + frozen checks) ─► KlogStateMachin
 
 | File | Job |
 |---|---|
-| `__init__.py` | Entry setup / unload, klog listener + `KlogStateMachine`, app.db refresh task, panel + static paths, FTP download / upload views, `send_payload` + `close_title` services |
+| `__init__.py` | Entry migration (1.1 → 1.2: host-based unique IDs to the entry's), setup / unload, klog listener + `KlogStateMachine`, app.db refresh task, panel + static paths, FTP download / upload views, `send_payload` + `close_title` services |
 | `config_flow.py` | Setup (host, FTP check), wake / pair menu, options (connection and wake settings, pairing), DHCP IP follow |
-| `entity.py` | One device per config entry |
+| `entity.py` | One device per config entry; every entity's unique ID (`entity_unique_id`, by entry ID, so an IP change keeps the entities) |
 | `media_player.py` | State, game + cover, turn on (DDP wake or wake entity, then sign-in), turn off (rest), games + apps list + launch |
 | `sensor.py` | Status, Current game, FTP status, play time sensors, temperatures, the disabled plugin sensors |
 | `image.py`, `button.py`, `switch.py`, `number.py` | Game cover; Rest mode, Read console info, Close application; Live temperatures, Fan control; Fan target temperature |
@@ -99,7 +99,7 @@ consoles (the BinLoader port always comes from that console's entry).
 
 ## Rules learned on real consoles
 
-GoldHEN's servers are small. Breaking one of these rules can freeze or wedge the console until it restarts.
+GoldHEN's servers are small. Breaking one of these rules can stop one of them until the console restarts.
 
 - **Never TCP-connect to BinLoader 9090 to check it.** A connect without a payload can kill BinLoader within ~30 s
   (3 of 3 tries on GoldHEN 2.4b18.4, and again on 2.4b18.12). To ask "is it on?", use DDP or klog. Retrying a
@@ -115,8 +115,8 @@ GoldHEN's servers are small. Breaking one of these rules can freeze or wedge the
   idle console logs little), so a dead peer is found by TCP keepalive (30 s idle, then 10 s × 3), never by a silence
   timeout. HA closes it only in the stale-socket case above.
 - **One payload at a time, with a gap.** Every payload HA sends goes through `_send_bin_bytes`, which queues sends per
-  console and keeps 3 s from the end of one to the start of the next. The hard freezes seen so far came with
-  overlapping FTP clients or payload sends close together. A payload built for other firmware can also freeze the console.
+  console and keeps 3 s from the end of one to the start of the next. A payload built for other firmware can freeze
+  the console.
 - **Rest keeps GoldHEN loaded; a full power-off unloads it.** DDP `WAKEUP` (with the Remote Play regist key) only
   wakes from rest. Rest also signs every user out, so after a wake the console sits on the choose-user screen until
   the Remote Play session signs the paired user in. Port 9295 refuses connections for the first ~11 s after a wake
@@ -187,7 +187,7 @@ stand in for FTP, DDP and the Remote Play control channel. 33 Python suites (`te
 (`tests/test_*.cjs`, the panel in a sandbox). Commands: [CONTRIBUTING](CONTRIBUTING.md).
 
 GitHub Actions: `regression.yml` checks Python / JSON / JS syntax and runs every suite on Python 3.13 and 3.14 (with
-`cryptography`) and Node 24. `hassfest.yaml` and `validate.yml` run hassfest and the HACS check. `release.yml` zips
+`cryptography`) and Node 24. `validate.yml` runs hassfest and the HACS check. `release.yml` zips
 the integration for a GitHub release.
 
 What the tests don't cover: a real HA runtime, real browsers, and real consoles. Anything that sends to a console

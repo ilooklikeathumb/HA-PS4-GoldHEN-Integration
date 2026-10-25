@@ -101,6 +101,7 @@ class Hass:
     def __init__(self, data):
         self.data = data
         self.services = Services()
+        self.loop = types.SimpleNamespace(time=lambda: 0.0)
 
     async def async_add_executor_job(self, fn, *args):
         return fn(*args)
@@ -139,12 +140,20 @@ def fake_read_or_fetch_cover(host, ftp_port, console, tid, cover_path):
     return b"png:" + tid.encode()
 
 
+COVERS_SETTLED = {"value": True}  # what the fake `_covers_may_fetch` answers (the real one: test_wake_pull)
+
+
+def fake_covers_may_fetch(entry_data, now):
+    return COVERS_SETTLED["value"]
+
+
 async def fake_send_bin_tcp(*args, **kwargs):  # rest.py imports it; turn off is tested with async_enter_rest faked
     raise AssertionError("no payload send expected here")
 
 
 pkg = _module(
     PKG, _read_or_fetch_cover=fake_read_or_fetch_cover, _read_cached_cover=fake_read_cached_cover,
+    _covers_may_fetch=fake_covers_may_fetch,
     _send_bin_tcp=fake_send_bin_tcp, _send_bin_bytes=fake_send_bin_tcp
 )
 pkg.__path__ = [str(COMP)]
@@ -389,6 +398,22 @@ class CoverTests(unittest.TestCase):
             CACHED_COVERS.clear()
 
 
+    def test_grid_waits_after_a_wake_the_playing_cover_doesnt(self):
+        FTP_FETCHES.clear()
+        COVERS_SETTLED["value"] = False
+        try:
+            e, *_ = make({"power_state": "on", "title_id": "CUSA90003"}, GAMES)
+            self.assertEqual(run(e.async_get_browse_image("game", "CUSA90001")), (None, None))
+            self.assertEqual(FTP_FETCHES, [], "a grid's FTP waits")
+            self.assertEqual(run(e.async_get_media_image()), (b"png:CUSA90003", "image/png"))  # the Now Playing cover
+            COVERS_SETTLED["value"] = True
+            self.assertEqual(run(e.async_get_browse_image("game", "CUSA90001")), (b"png:CUSA90001", "image/png"))
+            self.assertEqual([f[3] for f in FTP_FETCHES], ["CUSA90003", "CUSA90001"])
+        finally:
+            COVERS_SETTLED["value"] = True
+            FTP_FETCHES.clear()
+
+
 class TurnOnTests(unittest.TestCase):
     def setUp(self):
         WAKES.clear()
@@ -540,6 +565,24 @@ class ResumeAfterWakeTests(unittest.TestCase):
         run(e.async_turn_on())
         self.assertEqual((len(WAKES), len(LOGINS), RESUMES), (1, 1, ["E1"]))
         self.assertEqual(LAUNCHES, [])
+
+    def test_nothing_suspended_no_resume(self):  # HA saw it rest from the home screen: no payload, no TV notice
+        e, *_ = make({"power_state": "rest", "suspended_known": True, "suspended_title_id": None},
+                     options={"regist_key": KEY, "rp_key": RP_KEY})
+        run(e.async_turn_on())
+        self.assertEqual((len(WAKES), len(LOGINS), RESUMES), (1, 1, []))
+
+    def test_known_suspended_game_resumes(self):
+        e, *_ = make({"power_state": "rest", "suspended_known": True, "suspended_title_id": "CUSA90003"},
+                     options={"regist_key": KEY, "rp_key": RP_KEY})
+        run(e.async_turn_on())
+        self.assertEqual(RESUMES, ["E1"])
+
+    def test_unknown_still_resumes(self):  # HA started or joined mid-rest: it can't tell, so it sends as before
+        e, *_ = make({"power_state": "rest", "suspended_known": False, "suspended_title_id": None},
+                     options={"regist_key": KEY, "rp_key": RP_KEY})
+        run(e.async_turn_on())
+        self.assertEqual(RESUMES, ["E1"])
 
     def test_choose_user_screen_login_resumes(self):  # the native pick-user path resumes the game too
         DDP_CODES.append(200)
@@ -726,6 +769,18 @@ class TitleListTests(unittest.TestCase):
         self.assertEqual((app_tile.media_class, app_tile.media_content_type, app_tile.can_play),
                          (MediaClass.APP, MediaType.APP, True))
         self.assertEqual(app_tile.thumbnail, "/api/media_player_proxy/media_player.ps4/browse_media/app/APOL00004?token=t")
+
+    def test_homebrew_packaged_as_a_game(self):  # listed under Apps, but the console runs it as a game
+        titles = {**GAMES, "HBRW00001": game("Homebrew", "2026-10-11 10:00")}
+        e, *_ = make({"power_state": "on", "title_id": "HBRW00001"}, titles)
+        apps = run(e.async_browse_media("", "apps"))
+        self.assertEqual([c.title for c in apps.children], ["Apollo Save Tool", "Homebrew", "Spotify"])
+        self.assertNotIn("Homebrew", [c.title for c in run(e.async_browse_media("", "all")).children])
+        tile = apps.children[1]
+        self.assertEqual((tile.media_class, tile.media_content_type), (MediaClass.APP, MediaType.GAME))
+        self.assertEqual(e.media_content_type, MediaType.GAME)
+        run(e.async_play_media(MediaType.APP, "HBRW00001"))
+        self.assertEqual(LAUNCHES_CLOSE_FIRST, [True], "starting it closes the open game")
 
     def test_browse_unknown_folder(self):
         e, *_ = make({}, GAMES)

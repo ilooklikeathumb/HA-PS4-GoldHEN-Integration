@@ -47,7 +47,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from . import _read_cached_cover, _read_or_fetch_cover
+from . import _covers_may_fetch, _read_cached_cover, _read_or_fetch_cover
 from . import ftp_session
 from .const import (
     DOMAIN,
@@ -60,7 +60,7 @@ from .const import (
     POWER_REST,
     POWER_OFF,
 )
-from .db import folder_layout, is_app, is_built_in, title_list
+from .db import folder_layout, is_app, is_built_in, runs_as_game, title_list
 from .ddp import async_search, async_wakeup
 from .entity import media_player_unique_id, ps4_device_info
 from .launch import async_launch_title, async_resume_suspended
@@ -151,19 +151,24 @@ class PS4MediaPlayer(CoordinatorEntity, MediaPlayerEntity):
         return title_list(self._entry_data.get("game_map", {}))
 
     def _is_app(self, tid: str) -> bool:
+        """Listed under Apps (`db.is_app`: homebrew packaged as a game included)."""
         return is_app(self._entry_data.get("game_map", {}), tid)
 
     def _media_type(self, tid: str) -> MediaType:
-        return MediaType.APP if self._is_app(tid) else MediaType.GAME
+        """How the console runs the title (`db.runs_as_game`), so `game` = starting it closes the open game."""
+        return MediaType.GAME if runs_as_game(self._entry_data.get("game_map", {}), tid) else MediaType.APP
 
-    async def _async_cover(self, tid: str) -> tuple[bytes | None, str | None]:
+    async def _async_cover(self, tid: str, *, grid: bool = False) -> tuple[bytes | None, str | None]:
         """The console's icon0.png for a title: HA's disk cache, else FTP (one fetch at a time). A cover grid asks for
-        every title at once, so a cached cover skips the FTP lock, and a console in rest mode or off gets no FTP."""
+        every title at once, so a cached cover skips the FTP lock, a console in rest mode or off gets no FTP, and a
+        grid's FTP waits after a wake until the console has settled (`_covers_may_fetch`)."""
         console = self._entry.entry_id
         cached = await self.hass.async_add_executor_job(_read_cached_cover, console, tid)
         if cached is not None:
             return cached, "image/png"
         if self._power() in (POWER_REST, POWER_OFF):
+            return None, None
+        if grid and not _covers_may_fetch(self._entry_data, self.hass.loop.time()):
             return None, None
         data = self._entry_data
         cover_path = data.get("game_map", {}).get(tid, {}).get("cover") or f"/user/appmeta/{tid}/icon0.png"
@@ -263,8 +268,8 @@ class PS4MediaPlayer(CoordinatorEntity, MediaPlayerEntity):
 
     async def _async_launch(self, tid: str) -> None:
         """In rest (or on the choose-user screen) wake + log in first; the payload resumes the picked title
-        if it's the suspended one. An app never closes the running game."""
-        close_first = not self._is_app(tid.strip().upper())
+        if it's the suspended one. A title the console runs as an app never closes the running game."""
+        close_first = self._media_type(tid.strip().upper()) == MediaType.GAME
         power = self._power()
         if power == POWER_OFF:
             raise HomeAssistantError(
@@ -334,7 +339,7 @@ class PS4MediaPlayer(CoordinatorEntity, MediaPlayerEntity):
     def _tile(self, tid: str, name: str) -> BrowseMedia:
         media_type = self._media_type(tid)
         return BrowseMedia(
-            media_class=MediaClass.APP if media_type == MediaType.APP else MediaClass.GAME,
+            media_class=MediaClass.APP if self._is_app(tid) else MediaClass.GAME,
             media_content_id=tid, media_content_type=media_type, title=name,
             can_play=True, can_expand=False, thumbnail=self.get_browse_image_url(media_type, tid),
         )
@@ -372,10 +377,15 @@ class PS4MediaPlayer(CoordinatorEntity, MediaPlayerEntity):
         tid = media_content_id.strip().upper()
         if tid not in self._entry_data.get("game_map", {}):
             return None, None
-        return await self._async_cover(tid)
+        return await self._async_cover(tid, grid=True)
 
     async def async_turn_on(self) -> None:
         if not await self._async_wake():
+            return
+        data = self.coordinator.data or {}
+        if data.get("suspended_known") and not data.get("suspended_title_id"):
+            # HA saw it go into rest with nothing suspended: the payload would only add a notice on the TV
+            _LOGGER.debug("PS4 %s: nothing was suspended when it rested, no resume sent", self._entry_data["host"])
             return
         # logged in after a wake → bring back the game rest suspended, like a controller wake does
         try:

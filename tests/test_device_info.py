@@ -115,6 +115,17 @@ class DeviceInfoTests(unittest.TestCase):
                 self.assertIsNotNone(init_sets(cls, "_attr_unique_id"))
                 self.assertTrue(ast.literal_eval(class_attrs(cls)["_attr_has_entity_name"]))
 
+    def test_unique_id_ignores_the_host(self):
+        # keyed by the entry like the device: an IP change (DHCP follow, Configure) keeps every entity
+        for name, cls in ALL.items():
+            with self.subTest(entity=name):
+                value = ast.unparse(init_sets(cls, "_attr_unique_id"))
+                self.assertTrue(value.startswith("entity_unique_id(entry, ") or value == "media_player_unique_id(entry)",
+                                value)
+        entity_py = (COMP / "entity.py").read_text()
+        self.assertIn('return f"{DOMAIN}_{entry.entry_id}_{key}"', entity_py)
+        self.assertIn('return entity_unique_id(entry, "media_player")', entity_py)
+
     def test_plugin_sensors_and_payload_buttons_disabled_by_default(self):
         for name in PLUGIN_SENSORS | QUIET_SENSORS | PAYLOAD_BUTTONS:
             with self.subTest(entity=name):

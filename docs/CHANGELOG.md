@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.2.0
+
+### Changed
+
+- **One notice less after Turn on:** once the console is awake and signed in, HA sends the payload that brings back
+  the suspended game only when a game may be suspended. When HA saw the console go into rest with nothing suspended,
+  it skips it, so a wake to the home screen no longer shows "Payload received" on the TV. If HA didn't see the rest
+  begin (for example HA restarted meanwhile), it sends the payload as before.
+- **Homebrew under Apps:** homebrew packaged as a game (file managers, PKG installers, emulators…) is listed under
+  Apps in the panel's Content tab and the media browser, not under Games. HA goes by the title ID: games have a store
+  or disc ID (CUSA…, or a PS2 / PS1 disc's). A store app packaged as a game, such as YouTube, stays under Games.
+  Starting one of these still closes the running game, as the console requires, and Launch still asks first.
+- **No cover downloads right after a wake:** the Content tab and the media browser fetch a missing cover only once
+  the console has been on with someone signed in for about 90 s, like the game list. Until then a missing cover shows
+  the PlayStation mark.
+
+### Fixed
+
+- **A new IP address keeps the console's entities.** HA follows a console to its new IP (DHCP) or to the address you
+  set in Configure, but each entity's ID in HA was built from the IP, so after the move HA made a new set (`_2`
+  names) and the old ones stopped working, along with the dashboards and automations that used them. The IDs now come
+  from the config entry, like the device. On the first start of this version HA moves existing entities to the new
+  IDs, Tech-Morph's 0.9.x included; entity IDs, names and history stay as they are.
+
 ## 1.1.0
 
 ### Security

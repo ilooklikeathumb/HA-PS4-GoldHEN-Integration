@@ -98,6 +98,25 @@ class TitleListTests(unittest.TestCase):
         self.assertFalse(db.is_app(self.game_map, "CUSA90001"))
         self.assertFalse(db.is_app(self.game_map, "CUSA00000"))  # not on this console
 
+    def test_homebrew_packaged_as_a_game_is_an_app(self):  # the console labels it a game; its title ID isn't a game's
+        game_map = {tid: {"name": tid, "ui_category": "game", "category": "gd"}
+                    for tid in ("CUSA90001", "SLUS90001", "SCES90001", "HBRW00001", "SAAT90001")}
+        self.assertFalse(db.is_app(game_map, "CUSA90001"))  # a store / disc game, or a store app packaged as one
+        self.assertFalse(db.is_app(game_map, "SLUS90001"))  # PS2 / PS1 conversions keep the disc's ID
+        self.assertFalse(db.is_app(game_map, "SCES90001"))
+        self.assertTrue(db.is_app(game_map, "HBRW00001"))
+        self.assertTrue(db.is_app(game_map, "SAAT90001"))
+        # still run as a game: starting one closes the open game
+        self.assertTrue(db.runs_as_game(game_map, "HBRW00001"))
+        game_map["HBRW00001"]["ui_category"] = None  # an older firmware without uiCategory: not listed, a game
+        self.assertFalse(db.is_app(game_map, "HBRW00001"))
+
+    def test_runs_as_game(self):  # the console's own label
+        self.assertTrue(db.runs_as_game(self.game_map, "CUSA90001"))
+        self.assertFalse(db.runs_as_game(self.game_map, "CUSA90002"))  # Spotify
+        self.assertFalse(db.runs_as_game(self.game_map, "APOL00004"))
+        self.assertTrue(db.runs_as_game(self.game_map, "CUSA00000"))  # not on this console
+
     def test_is_built_in(self):
         self.assertTrue(db.is_built_in(self.game_map, "NPXS20102"))   # the Internet Browser
         self.assertFalse(db.is_built_in(self.game_map, "APOL00004"))

@@ -167,7 +167,7 @@ class GamesTests(unittest.IsolatedAsyncioTestCase):
         SUSPENDED["value"] = "CUSA90001"
         hass = Hass()
         d = await games.async_detail(hass, "console_a", " cusa90003 ")
-        self.assertEqual((d["title_id"], d["name"], d["kind"]), ("CUSA90003", "Game C", "game"))
+        self.assertEqual((d["title_id"], d["name"], d["kind"], d["runs_as_game"]), ("CUSA90003", "Game C", "game", True))
         self.assertEqual(self.info_calls, [("192.0.2.121", "CUSA90003", 0x1DFFC9A9)], "the logged-in user's folders")
         self.assertEqual(hass.jobs[0][1], ("192.0.2.121", "CUSA90003", 0x1DFFC9A9), "app.db read off the event loop")
         self.assertEqual(d["info"], {"version": "1.02"})
@@ -178,6 +178,19 @@ class GamesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(d["suspended"], {"title_id": "CUSA90001", "name": "Game B"})
         self.assertEqual((d["saves_settings"]["mode"], d["screenshot_settings"]["enabled"]), ("manual", True))
         self.assertTrue(d["cover"].endswith("/CUSA90003?token=t0k"))
+
+    async def test_homebrew_packaged_as_a_game(self):  # listed under Apps, but its Launch closes the open game
+        GAME_MAP["HBRW00001"] = {"name": "Homebrew", "ui_category": "game", "category": "gd", "can_remove": True,
+                                 "last_access": "2026-09-01"}
+        try:
+            listed = {t["title_id"]: t["kind"] for t in (await games.async_list(Hass(), "console_a"))["titles"]}
+            self.assertEqual(listed["HBRW00001"], "app")
+            d = await games.async_detail(Hass(), "console_a", "HBRW00001")
+            self.assertEqual((d["kind"], d["runs_as_game"]), ("app", True))
+            d = await games.async_detail(Hass(), "console_a", "APOL00004")
+            self.assertEqual((d["kind"], d["runs_as_game"]), ("app", False))
+        finally:
+            del GAME_MAP["HBRW00001"]
 
     async def test_detail_saves_off_no_user_unknown_title(self):
         SAVES["mode"] = "off"

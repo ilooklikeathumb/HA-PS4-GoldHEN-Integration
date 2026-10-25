@@ -5,7 +5,6 @@ import asyncio
 import contextlib
 import errno
 import io
-import json
 import logging
 import os
 import re
@@ -45,7 +44,6 @@ from .const import (
     DEFAULT_KLOG_PORT,
     PAYLOAD_DIR,
     COVER_CACHE_DIR,
-    TCP_PROBE_TIMEOUT,
     SENSOR_CURRENT_GAME,
     SENSOR_CPU_TEMP,
     SENSOR_SOC_TEMP,
@@ -66,8 +64,6 @@ from .const import (
     POWER_ON,
     POWER_REST,
     POWER_OFF,
-    APP_DB_REMOTE,
-    APP_DB_LOCAL,
     DB_REFRESH_INTERVAL,
 )
 from . import console_info
@@ -80,7 +76,7 @@ from . import games
 from . import play_time
 from . import save_backup
 from . import save_backup_entities  # noqa: F401  loaded here, the platforms import it in setup
-from .entity import device_name, media_player_unique_id
+from .entity import device_name, entity_unique_id, media_player_unique_id
 from .ddp import async_search
 from . import db as ps4_db
 from . import ftp_session
@@ -112,7 +108,7 @@ _PANEL_SIDEBAR_ICON   = "mdi:sony-playstation"
 _PANEL_WEBCOMPONENT   = "ps4-goldhen-panel"
 
 _JS_STATIC_URL            = "/api/ps4_goldhen/frontend/ps4-goldhen-panel.js"
-_JS_MODULE_URL            = f"{_JS_STATIC_URL}?v=1.1.0"  # cache bust: change it with every panel change
+_JS_MODULE_URL            = f"{_JS_STATIC_URL}?v=1.2.0"  # cache bust: change it with every panel change
 _LOGO_STATIC_URL          = "/api/ps4_goldhen/frontend/goldhen_logo.png"
 _PAYLOAD_ICONS_STATIC_URL = "/api/ps4_goldhen/frontend/payload_icons"
 
@@ -515,6 +511,11 @@ class KlogStateMachine:
         # the game left running behind the home screen (PS button) or in rest; None once it's closed,
         # another game takes focus or the console goes off. Save backup backs it up when it's left.
         self.suspended_title_id: str | None = None
+        # HA watched the console turn on and then go into rest, so `suspended_title_id` is all that rest left
+        # suspended (None = nothing) and turn on can skip the resume payload. False after an HA start, or for a rest
+        # whose on-time HA didn't see from the start (something suspended before HA joined stays invisible).
+        self.suspended_known: bool = False
+        self._saw_power_on = False
         # on, but klog silent and no DDP reply (`on_ddp_silence_check`): frozen
         self.not_responding: bool = False
         self._ddp_misses = 0
@@ -533,6 +534,7 @@ class KlogStateMachine:
             "no_user_logged_in":  self.no_user_logged_in,
             "login_user_id":      self.login_user_id,
             "suspended_title_id": self.suspended_title_id,
+            "suspended_known":    self.suspended_known,
             "not_responding":     self.not_responding,
         }
 
@@ -676,13 +678,17 @@ class KlogStateMachine:
             self._clear_not_responding()
         if power == self.power_state:
             return False
+        was = self.power_state
         self.power_state = power
         if power != POWER_ON:
             # the game is suspended / gone — don't keep showing its name and cover
             self._set(None, reason, line)
             if power == POWER_OFF:
                 self.suspended_title_id = None  # nothing survives a shutdown
+            self.suspended_known = power == POWER_REST and was == POWER_ON and self._saw_power_on
         else:
+            if was in (POWER_REST, POWER_OFF):
+                self._saw_power_on = True
             self.last_reason      = reason
             self.last_signal_line = line[-300:]
         return True
@@ -756,6 +762,8 @@ class KlogStateMachine:
             and not self._rest_or_off_seen_since_connect
             and now - self._connected_at >= _REST_HEARTBEAT_GRACE
         ):
+            if self.power_state in (POWER_REST, POWER_OFF):
+                self._saw_power_on = True  # a wake from deep rest, or a cold boot after off
             self.power_state      = POWER_ON
             self.last_reason      = "klog_up_no_rest_heartbeat"
             self.last_signal_line = ""
@@ -1090,11 +1098,27 @@ def _watch_wake(hass: HomeAssistant, entry_id: str, coordinator: DataUpdateCoord
     entry_data = hass.data[DOMAIN].get(entry_id)
     if not entry_data:
         return
-    power = (coordinator.data or {}).get("power_state")
+    data = coordinator.data or {}
+    power = data.get("power_state")
     prev, entry_data["db_prev_power"] = entry_data.get("db_prev_power"), power
     if power == POWER_ON and prev in (POWER_REST, POWER_OFF):
         entry_data["db_woke_at"] = hass.loop.time()
         entry_data["db_wake"].set()
+    # since when the console has been on with someone logged in (`_covers_may_fetch`)
+    if power != POWER_ON or data.get("no_user_logged_in"):
+        entry_data["db_user_since"] = None
+    elif entry_data.get("db_user_since") is None:
+        entry_data["db_user_since"] = hass.loop.time()
+
+
+def _covers_may_fetch(entry_data: dict[str, Any], now: float) -> bool:
+    """A cover grid (the panel's Content tab, the media browser) may fetch missing covers over FTP: after a wake only
+    once the console has been on, someone logged in, for _WAKE_SETTLE s, like the app.db pull. The pull's cover sync
+    fetches them then."""
+    if entry_data.get("db_woke_at") is None:  # no wake since HA started
+        return True
+    since = entry_data.get("db_user_since")
+    return since is not None and now - since >= _WAKE_SETTLE
 
 
 async def _settled_after_wake(entry_data: dict[str, Any], deadline: float) -> bool:
@@ -1318,6 +1342,35 @@ async def _poll_ftp_json(
 
 
 # ── Config entry setup ─────────────────────────────────────────────────────────
+
+def _migrate_unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> int:
+    """Move the entry's entities from `ps4_goldhen_<host>_<key>` (Tech-Morph's 0.9.x, this fork's 1.1.0 and
+    earlier) to entity_unique_id. Entity IDs, names and history stay. Returns how many moved."""
+    registry = er.async_get(hass)
+    old_prefix = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_"
+    moved = 0
+    for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if not ent.unique_id.startswith(old_prefix):
+            continue  # already keyed by entry_id, or from another host (an IP move before this)
+        new_id = entity_unique_id(entry, ent.unique_id[len(old_prefix):])
+        if registry.async_get_entity_id(ent.domain, DOMAIN, new_id):
+            _LOGGER.warning("%s not moved to %s: an entity already has that ID", ent.entity_id, new_id)
+            continue
+        registry.async_update_entity(ent.entity_id, new_unique_id=new_id)
+        moved += 1
+    return moved
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Config entry 1.1 → 1.2: the entities' unique IDs move from the console's host to the entry ID."""
+    if entry.version > 1:
+        return False  # made by a newer version of this integration
+    if entry.minor_version < 2:
+        moved = _migrate_unique_ids(hass, entry)
+        hass.config_entries.async_update_entry(entry, minor_version=2)
+        _LOGGER.info("%s: %d entity unique IDs now use the entry ID", entry.title, moved)
+    return True
+
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     host           = entry.data[CONF_PS4_HOST]

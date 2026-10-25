@@ -11,8 +11,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import fan, live_sensors
-from .const import DOMAIN, CONF_PS4_HOST
-from .entity import ps4_device_info
+from .entity import entity_unique_id, ps4_device_info
 
 
 async def async_setup_entry(
@@ -31,8 +30,7 @@ class PS4LiveSensorsSwitch(RestoreEntity, SwitchEntity):
 
     def __init__(self, entry: ConfigEntry) -> None:
         self._entry = entry
-        host = entry.data[CONF_PS4_HOST]
-        self._attr_unique_id = f"{DOMAIN}_{host}_live_sensors"
+        self._attr_unique_id = entity_unique_id(entry, "live_sensors")
         self._attr_device_info = ps4_device_info(entry)
         self._attr_name = "Live temperatures"
 
@@ -68,8 +66,7 @@ class PS4FanControlSwitch(RestoreEntity, SwitchEntity):
 
     def __init__(self, entry: ConfigEntry) -> None:
         self._entry = entry
-        host = entry.data[CONF_PS4_HOST]
-        self._attr_unique_id = f"{DOMAIN}_{host}_fan_control"
+        self._attr_unique_id = entity_unique_id(entry, "fan_control")
         self._attr_device_info = ps4_device_info(entry)
         self._attr_name = "Fan control"
 

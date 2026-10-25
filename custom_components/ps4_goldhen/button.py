@@ -8,8 +8,7 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .console_info import async_read as async_read_console_info
-from .const import DOMAIN, CONF_PS4_HOST
-from .entity import ps4_device_info
+from .entity import entity_unique_id, ps4_device_info
 from .launch import async_close_front
 from .rest import async_enter_rest
 
@@ -43,9 +42,8 @@ class PS4StandbyButton(ButtonEntity):
 
     def __init__(self, entry: ConfigEntry) -> None:
         self._entry = entry
-        host = entry.data[CONF_PS4_HOST]
         # unique_id keeps upstream's `standby`, so an upgrade keeps the entity ID
-        self._attr_unique_id = f"{DOMAIN}_{host}_standby"
+        self._attr_unique_id = entity_unique_id(entry, "standby")
         self._attr_device_info = ps4_device_info(entry)
         self._attr_name = "Rest mode"
 
@@ -62,8 +60,7 @@ class PS4ConsoleInfoButton(ButtonEntity):
 
     def __init__(self, entry: ConfigEntry) -> None:
         self._entry = entry
-        host = entry.data[CONF_PS4_HOST]
-        self._attr_unique_id = f"{DOMAIN}_{host}_read_console_info"
+        self._attr_unique_id = entity_unique_id(entry, "read_console_info")
         self._attr_device_info = ps4_device_info(entry)
         self._attr_name = "Read console info"
 
@@ -79,9 +76,8 @@ class PS4CloseGameButton(ButtonEntity):
 
     def __init__(self, entry: ConfigEntry) -> None:
         self._entry = entry
-        host = entry.data[CONF_PS4_HOST]
         # unique_id keeps `close_game` (the button's first name), so an upgrade keeps the entity ID
-        self._attr_unique_id = f"{DOMAIN}_{host}_close_game"
+        self._attr_unique_id = entity_unique_id(entry, "close_game")
         self._attr_device_info = ps4_device_info(entry)
         self._attr_name = "Close application"
 

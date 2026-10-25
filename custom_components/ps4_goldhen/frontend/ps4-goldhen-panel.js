@@ -954,8 +954,8 @@ class PS4GoldHENPanel extends HTMLElement {
     }, 1000);
   }
 
-  // Launch asks first when it closes a game: a game starting closes the game in front or in the background (an app
-  // never closes anything). Close always asks.
+  // Launch asks first when it closes a game: a title the console runs as a game (homebrew under Apps can be one)
+  // closes the game in front or in the background; an app never closes anything. Close always asks.
   _gmPlayClick() {
     const st = this._pwState();
     const d = this._gm.detail;
@@ -965,7 +965,7 @@ class PS4GoldHENPanel extends HTMLElement {
     } else {
       const front = st.playing && st.type === "game" ? st.game || st.tid : "";
       const behind = d.suspended && d.suspended.title_id !== d.title_id ? d.suspended.name || d.suspended.title_id : "";
-      if (d.kind !== "game" || (!front && !behind)) return this._gmRun("launch");
+      if (!d.runs_as_game || (!front && !behind)) return this._gmRun("launch");
       this._gm.confirm = { kind: "launch", other: front || behind, behind: !front };
     }
     this._render();

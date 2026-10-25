@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 INIT = ROOT / "custom_components/ps4_goldhen/__init__.py"
 CONST = ROOT / "custom_components/ps4_goldhen/const.py"
 
-_NAMES = {"_watch_wake", "_settled_after_wake", "_wait_next_pull", "_async_sync_covers",
+_NAMES = {"_watch_wake", "_settled_after_wake", "_wait_next_pull", "_async_sync_covers", "_covers_may_fetch",
           "_WAKE_SETTLE", "_WAKE_CHECK", "_WAKE_PULL_COOLDOWN", "_COVERS_PER_SESSION"}
 
 INTERVAL, SETTLE, CHECK, COOLDOWN = 0.6, 0.15, 0.01, 0.3  # stand-ins for 3600 / 90 / 5 / 600 s
@@ -66,6 +66,38 @@ class WatchWakeTests(unittest.TestCase):
     def test_unloaded_entry_is_ignored(self):
         hass = types.SimpleNamespace(data={"ps4_goldhen": {}}, loop=None)
         NS["_watch_wake"](hass, "gone", types.SimpleNamespace(data={"power_state": POWER_ON}))
+
+
+class CoversMayFetchTests(unittest.TestCase):
+    """A cover grid's FTP after a wake waits like the pull: on, someone logged in, for _WAKE_SETTLE s."""
+
+    def test_after_a_wake_a_grid_waits_for_a_settled_login(self):
+        async def go():
+            data = entry()
+            coordinator = types.SimpleNamespace(data={})
+            hass = types.SimpleNamespace(data={"ps4_goldhen": {"e1": data}}, loop=asyncio.get_running_loop())
+
+            def step(**state):
+                coordinator.data = state
+                NS["_watch_wake"](hass, "e1", coordinator)
+                return NS["_covers_may_fetch"](data, hass.loop.time())
+
+            seen = [step(power_state=POWER_ON)]                              # HA start, on: no wake yet
+            step(power_state=POWER_REST)
+            seen.append(step(power_state=POWER_ON, no_user_logged_in=True))  # woke: the choose-user screen
+            seen.append(step(power_state=POWER_ON))                          # logged in
+            await asyncio.sleep(SETTLE + 0.05)
+            seen.append(step(power_state=POWER_ON))                          # settled
+            seen.append(step(power_state=POWER_ON, no_user_logged_in=True))  # logged out
+            seen.append(step(power_state=POWER_ON))                          # in again: waits again
+            await asyncio.sleep(SETTLE + 0.05)
+            seen.append(step(power_state=POWER_ON))
+            return seen
+
+        self.assertEqual(asyncio.run(go()), [True, False, False, True, False, False, True])
+
+    def test_no_wake_since_ha_started(self):  # HA started with the console on: nothing to wait for
+        self.assertTrue(NS["_covers_may_fetch"]({}, 0.0))
 
 
 class WaitNextPullTests(unittest.TestCase):

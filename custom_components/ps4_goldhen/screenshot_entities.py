@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 from . import capture_files as cf
 from . import screenshots
 from .const import DOMAIN
-from .entity import ps4_device_info
+from .entity import entity_unique_id, ps4_device_info
 
 
 class _ScreenshotEntity:
@@ -56,7 +56,7 @@ class PS4LatestScreenshotImage(_ScreenshotEntity, ImageEntity):
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         ImageEntity.__init__(self, hass)
         self._entry_id = entry.entry_id
-        self._attr_unique_id = f"{DOMAIN}_{entry.entry_id}_latest_screenshot"
+        self._attr_unique_id = entity_unique_id(entry, "latest_screenshot")
         self._attr_device_info = ps4_device_info(entry)
         self._latest: dict[str, Any] | None = None  # filled once added: HA sets self.hass only then
 
@@ -112,7 +112,7 @@ class PS4ImportLatestScreenshotButton(_ScreenshotEntity, ButtonEntity):
     def __init__(self, entry: ConfigEntry) -> None:
         self._entry = entry
         self._entry_id = entry.entry_id
-        self._attr_unique_id = f"{DOMAIN}_{entry.entry_id}_import_latest_screenshot"
+        self._attr_unique_id = entity_unique_id(entry, "import_latest_screenshot")
         self._attr_device_info = ps4_device_info(entry)
 
     async def async_press(self) -> None:

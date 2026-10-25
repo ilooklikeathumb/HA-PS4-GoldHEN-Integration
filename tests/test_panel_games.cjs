@@ -37,7 +37,7 @@ const SHOTS_ON = {enabled: true, syncing: false, progress: {done: 0, total: 0}, 
 
 function detail(over = {}) {
   return {
-    title_id: 'CUSA90003', name: '<b>Game C</b>', kind: 'game', built_in: false, cover: COVER('CUSA90003'),
+    title_id: 'CUSA90003', name: '<b>Game C</b>', kind: 'game', runs_as_game: true, built_in: false, cover: COVER('CUSA90003'),
     info: {content_id: 'EP0001-CUSA90003_00-GAMEC', region: 'Europe', size: 16318615552, installed: '2025-10-05 17:14:05',
            folder: 'Racing', version: '1.02'},
     play: {seconds: 7200, sessions: 3, first: '2026-09-01T20:00:00+00:00', last: '2026-10-20T20:00:00+00:00', week: 3600,
@@ -186,11 +186,20 @@ async function main() {
     assert.equal(services.length, 1);
     // the app: never asks (an app doesn't close the game)
     services.length = 0;
-    p._gm.detail = {...p._gm.detail, kind: 'app', title_id: 'APOL00004', name: 'Apollo Save Tool'};
+    p._gm.open = 'APOL00004';
+    p._gm.detail = {...p._gm.detail, kind: 'app', runs_as_game: false, title_id: 'APOL00004', name: 'Apollo Save Tool'};
     await p._gmPlayClick();
     assert.equal(services[0][2].media_content_type, 'app');
     assert.equal(p._gm.confirm, null);
-    console.log('PASS: Launch asks only when a game would close; apps start straight away');
+    // homebrew under Apps that the console runs as a game: closes the open game, so it asks
+    services.length = 0;
+    p._gm.open = 'HBRW00001';
+    p._gm.detail = {...p._gm.detail, kind: 'app', runs_as_game: true, title_id: 'HBRW00001', name: 'Homebrew'};
+    p._gmPlayClick();
+    assert.equal(services.length, 0, 'asks first');
+    assert.equal(p._gm.confirm.kind, 'launch');
+    assert.match(p.shadowRoot.innerHTML, /<b>Alpha Game<\/b> is open\. Starting <b>Homebrew<\/b> closes it/);
+    console.log('PASS: Launch asks only when a game would close; apps start straight away, homebrew run as a game asks');
   }
 
   // the game left in the background counts as open too

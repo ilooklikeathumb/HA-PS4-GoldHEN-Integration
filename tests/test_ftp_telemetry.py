@@ -1,7 +1,6 @@
 import asyncio
 import ast
 import importlib.util
-import json
 import pathlib
 import sys
 from types import SimpleNamespace

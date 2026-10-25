@@ -16,8 +16,8 @@ from homeassistant.util import dt as dt_util
 
 from . import _read_or_fetch_cover
 from . import ftp_session
-from .const import DOMAIN, CONF_PS4_HOST, SENSOR_TITLE_ID, POWER_OFF, POWER_REST
-from .entity import ps4_device_info
+from .const import DOMAIN, SENSOR_TITLE_ID, POWER_OFF, POWER_REST
+from .entity import entity_unique_id, ps4_device_info
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ class PS4GameCoverImage(CoordinatorEntity, ImageEntity):
     def __init__(self, hass: HomeAssistant, coordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         ImageEntity.__init__(self, hass)
-        self._attr_unique_id = f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_game_cover"
+        self._attr_unique_id = entity_unique_id(entry, "game_cover")
         self._attr_device_info = ps4_device_info(entry)
         self._entry_data = hass.data[DOMAIN][entry.entry_id]  # updated in place (game_map refreshes)
         self._console = entry.entry_id

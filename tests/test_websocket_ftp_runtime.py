@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 from types import ModuleType, SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 MODULE=ROOT/'custom_components/ps4_goldhen/websocket.py'
@@ -87,7 +87,4 @@ class FTPHandlerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn('rest mode or off: turn it on first',c.errors[0][2])
         self.hass.data['ps4_goldhen']['entry']['coordinator']=SimpleNamespace(data={'power_state':None})
         await self.exercise('ws_list_dir','_ftp_list_dir',{'path':'/'},[],{'path':'/','entries':[]})  # unknown still tries
-    def test_asyncio_is_imported_by_module(self):
-        self.assertIs(self.ws.asyncio,asyncio)
-
 if __name__=='__main__':unittest.main(verbosity=2)
