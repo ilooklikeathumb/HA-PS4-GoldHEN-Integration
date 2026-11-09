@@ -204,6 +204,12 @@ def runs_as_game(game_map: dict[str, dict[str, Any]], tid: str) -> bool:
     return (game_map.get(tid) or {}).get("ui_category") != "app"
 
 
+def is_listed(game_map: dict[str, dict[str, Any]], tid: str) -> bool:
+    """The title is an installed game or app (`title_list` lists it), homebrew with a system-style NPXS ID included."""
+    info = game_map.get(tid)
+    return info is not None and _listed(tid, info)
+
+
 def is_built_in(game_map: dict[str, dict[str, Any]], tid: str) -> bool:
     """The title is part of the firmware (Internet Browser, Library, THE PLAYROOM…): HA doesn't open it."""
     info = game_map.get(tid)

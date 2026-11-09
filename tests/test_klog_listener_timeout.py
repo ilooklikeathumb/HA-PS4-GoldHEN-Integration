@@ -36,7 +36,8 @@ def load_listener(fake_asyncio, async_search) -> dict[str, Any]:
     keep = [
         node for node in ast.parse(INIT.read_text()).body
         if (isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-            and node.name in ("_klog_listener_task", "_klog_power_tick", "_klog_stale_check", "_klog_frozen_check"))
+            and node.name in ("_klog_listener_task", "_klog_power_tick", "_klog_stale_check", "_klog_frozen_check",
+                              "_klog_refused_check"))
         or (isinstance(node, ast.Assign) and any(
             getattr(t, "id", "") in ("_STALE_KLOG_CHECK", "_FROZEN_SILENCE") for t in node.targets))
     ]
@@ -86,9 +87,13 @@ class StateMachine:
     heard_calls = 0
     not_responding = False
 
+    dropped_while_on = False
+    connected_once = False
+
     def __init__(self, power_state=None):
         self.power_state = power_state
         self.silence_codes = []
+        self.refused_codes = []
 
     def on_klog_heard(self):
         self.heard_calls += 1
@@ -107,7 +112,8 @@ class StateMachine:
         return True
 
     def on_klog_connected(self, now):
-        pass
+        self.connected_once = True
+        self.dropped_while_on = False
 
     def tick(self, now):
         return False
@@ -118,6 +124,17 @@ class StateMachine:
     def on_klog_unreachable(self):
         self.unreachable_calls += 1
         return False
+
+    def on_klog_disconnected(self):  # the real rule, less the rest-line check
+        self.dropped_while_on = self.power_state == "on" and self.connected_once
+
+    def on_klog_refused(self, code):
+        self.refused_codes.append(code)
+        if not self.dropped_while_on:
+            return False
+        self.dropped_while_on = False
+        self.power_state = "rest" if code == 620 else "off"
+        return True
 
 
 class QuietReader(asyncio.StreamReader):
@@ -363,6 +380,77 @@ class FrozenKlogTests(unittest.TestCase):
         run = asyncio.run(run_listener(None, quiet_reads=14, power_state="on", ddp_reply=None, talk_at=8))
         self.assertEqual(run.machine.heard_calls, 1)
         self.assertEqual(run.searches, [])
+
+
+def run_drop_then_refused(power_state: str | None, ddp_reply=None, refusals: int = 1,
+                          connect_first: bool = True) -> SimpleNamespace:
+    """A connection the console ends (EOF; `connect_first`), then `refusals` refused connects (111), then stop."""
+    run = SimpleNamespace(connects=0, searches=0, pushed=[])
+
+    async def go():
+        async def open_connection(host, port):
+            run.connects += 1
+            if run.connects == 1 and connect_first:
+                reader = asyncio.StreamReader()
+                reader.feed_eof()
+                return reader, FakeWriter()
+            raise ConnectionRefusedError(errno.ECONNREFUSED, f"Connect call failed ('{host}', {port})")
+
+        async def sleep(delay):
+            if run.connects >= refusals + (1 if connect_first else 0):
+                raise Stop
+
+        async def wait_for(coro, timeout):
+            return await coro
+
+        async def async_search(host):
+            run.searches += 1
+            if isinstance(ddp_reply, BaseException):
+                raise ddp_reply
+            return ddp_reply
+
+        fake = SimpleNamespace(open_connection=open_connection, sleep=sleep, wait_for=wait_for,
+                               TimeoutError=asyncio.TimeoutError, CancelledError=asyncio.CancelledError)
+        ns = load_listener(fake, async_search)
+        run.machine = StateMachine(power_state)
+        hass = SimpleNamespace(loop=SimpleNamespace(time=lambda: 1000.0),
+                               data={"ps4_goldhen": {"e1": {"klog_state_machine": run.machine, "klog_data": {}}}})
+        coordinator = SimpleNamespace(data={}, async_set_updated_data=run.pushed.append)
+        with contextlib.suppress(Stop):
+            await ns["_klog_listener_task"](hass, "e1", "192.0.2.1", 3232, coordinator)
+
+    asyncio.run(go())
+    return run
+
+
+class RefusedAfterDropTests(unittest.TestCase):
+    """A menu Restart: klog drops with no shutdown line, then the console refuses it until GoldHEN is back."""
+
+    def test_drop_while_on_then_refused_asks_ddp_once(self):
+        run = run_drop_then_refused("on", ddp_reply=reply(200), refusals=3)
+        self.assertEqual(run.searches, 1)
+        self.assertEqual(run.machine.refused_codes, [200])
+        self.assertEqual(run.machine.power_state, "off")
+
+    def test_no_ddp_reply_or_error_is_no_reply(self):
+        for ddp in (None, OSError(errno.ENETUNREACH, "unreachable")):
+            with self.subTest(ddp=ddp):
+                run = run_drop_then_refused("on", ddp_reply=ddp)
+                self.assertEqual(run.machine.refused_codes, [None])
+                self.assertEqual(run.machine.power_state, "off")
+
+    def test_ddp_standby_means_rest(self):
+        run = run_drop_then_refused("on", ddp_reply=reply(620))
+        self.assertEqual(run.machine.power_state, "rest")
+
+    def test_refused_in_rest_never_asks(self):  # every retry in rest is a 111
+        run = run_drop_then_refused("rest", ddp_reply=reply(620), refusals=3)
+        self.assertEqual(run.searches, 0)
+
+    def test_refused_without_a_drop_never_asks(self):  # HA started while the console runs without GoldHEN
+        run = run_drop_then_refused("on", ddp_reply=reply(200), refusals=3, connect_first=False)
+        self.assertEqual(run.searches, 0)
+        self.assertEqual(run.machine.power_state, "on")
 
 
 if __name__ == "__main__":

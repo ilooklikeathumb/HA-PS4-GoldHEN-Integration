@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.3.0
+
+### Fixed
+
+- **A console restart shows as off.** When klog drops while the console is on and the console then refuses it, HA
+  marks the console off (rest, if the console says so). The game and play time stop, and the next start runs the
+  usual wake steps (game list, cover check).
+- **A game behind the home screen stays there** when klog reconnects, instead of showing as playing again.
+- **Save backup status follows full backups.** Backing up one game or a few ticked saves no longer changes the
+  console's Save backup status; it shows the last full pass, like Last save backup. The Saves tab's status line
+  gives the date of the newest backup, and of the last complete one when the newest wasn't.
+- **A changed cover shows without a hard refresh.** When the console's icon changes (an icon restyler, a game
+  update), its cover gets a new address in the media player, the media browser and the panel, so the browser loads
+  the new one instead of keeping the old one for up to an hour.
+- **Homebrew with a system-style title ID shows as running.** Some homebrew uses an NPXS ID like the console's own
+  apps (the homebrew Store does); the media player and Status showed the home screen while it ran. A title the
+  console lists as installed now shows like any other app. The console's own apps still read as the home screen.
+- **The Saves tab's space used counts copies removed outside HA** (from the share or a file manager) the next time
+  the tab opens.
+
+### Changed
+
+- **Fan changes in rest mode** are documented: the change is kept and sent after the console wakes (Using it → Fan
+  target).
+
 ## 1.2.0
 
 ### Changed

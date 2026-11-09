@@ -11,6 +11,7 @@ import json
 from datetime import datetime, timezone
 import importlib
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import types
@@ -362,6 +363,26 @@ class Settings(Base):
         self.assertEqual((LATER, self.ftp_sessions), ([], []), "power-on starts nothing")
         self.assertEqual(sb.MODES, (sb.MODE_OFF, sb.MODE_MANUAL))
 
+    async def test_status_from_settings_saved_before_last_full(self):
+        """`last` if it covered everything, else Last save backup's time, else never; a saved `last_full` stays."""
+        one_game = {"state": sb.STATUS_UP_TO_DATE, "finished": "2026-10-24T20:00:00+00:00", "scope": [GAME_C]}
+        everything = {**one_game, "state": sb.STATUS_GAME_OPEN, "scope": "all", "open": ["Game C"]}
+        success = "2026-10-20T10:00:00+00:00"
+        cases = [
+            ({"last": everything, "last_success": None}, everything, sb.STATUS_GAME_OPEN),
+            ({"last": one_game, "last_success": success},
+             {"state": sb.STATUS_UP_TO_DATE, "finished": success, "scope": "all"}, sb.STATUS_UP_TO_DATE),
+            ({"last": one_game, "last_success": None}, None, sb.STATUS_NEVER),
+            ({"last": one_game, "last_success": None, "last_full": everything}, everything, sb.STATUS_GAME_OPEN),
+        ]
+        for i, (saved, full, state) in enumerate(cases):
+            with self.subTest(i=i):
+                entry_id = f"console_m{i}"
+                Store.saved[f"{const.DOMAIN}.saves.{entry_id}"] = {"folder": f"PS4 M{i}", **saved}
+                await self.add_console(entry_id)
+                self.assertEqual(self.rt(entry_id).settings["last_full"], full)
+                self.assertEqual(sb.status(self.rt(entry_id)), state)
+
     async def test_two_consoles_with_the_same_name_get_their_own_folders(self):
         DEVICE_REG.names["console_b"] = ("PS4", "PS4 PRO A")
         entry, _ = await self.add_console("console_b")
@@ -380,6 +401,19 @@ class Settings(Base):
 
 
 class ManualBackup(Base):
+    async def test_panel_read_counts_copies_changed_outside_ha(self):  # the Samba share, a file manager
+        await self.turn_on()
+        await self.back_up()
+        before = self.rt().usage
+        shutil.rmtree(self.user / LATEST / OTHER)
+        self.assertEqual(self.rt().usage, before, "nothing has counted it yet")
+        self.rt().running = True  # a backup's poll reads the settings every few seconds: no walk then
+        self.assertEqual((await sb._ws_get(self.hass, {"entry_id": "console_a"}))["usage"], before)
+        self.rt().running = False
+        got = (await sb._ws_get(self.hass, {"entry_id": "console_a"}))["usage"]
+        self.assertLess(got["bytes"], before["bytes"])
+        self.assertEqual(got, sf.usage(self.root / "PS4 PRO A"))
+
     async def test_first_backup_copies_every_slot_in_apollos_layout(self):
         await self.turn_on()
         await self.back_up()
@@ -485,6 +519,26 @@ class ManualBackup(Base):
         self.assertIsNone(self.rt().settings["last_success"], "one game isn't a complete backup")
         with self.assertRaises(HomeAssistantError):
             await sb.async_start_backup(self.hass, "console_a", title_id="../etc")
+
+    async def test_one_game_leaves_the_status_alone(self):
+        """Status follows passes over everything, like Last save backup; a one-game pass shows only while it runs."""
+        await self.turn_on()
+        await self.back_up(OTHER)
+        rt = self.rt()
+        self.assertEqual(rt.settings["last"]["state"], sb.STATUS_UP_TO_DATE)
+        self.assertEqual(sb.status(rt), sb.STATUS_NEVER, "one game isn't a backup of the console")
+        await self.back_up()
+        full = rt.settings["last_full"]
+        self.assertEqual((full["scope"], sb.status(rt)), ("all", sb.STATUS_UP_TO_DATE))
+
+        def _refuse(host, port, **kw):
+            raise ConnectionRefusedError("refused")
+
+        cf.connect = _refuse
+        await self.back_up(GAME_C)
+        self.assertEqual(rt.settings["last"]["state"], sb.STATUS_FAILED)
+        self.assertEqual(rt.settings["last_full"], full)
+        self.assertEqual(sb.status(rt), sb.STATUS_UP_TO_DATE)
 
     async def test_a_slot_written_during_the_copy_is_dropped_and_waits(self):
         await self.turn_on()
@@ -921,6 +975,7 @@ class PanelActions(Base):
         self.assertEqual(view["mode"], sb.MODE_MANUAL)
         self.assertEqual(view["folder"], str(self.root / "PS4 PRO A"))
         self.assertEqual(view["status"], sb.STATUS_UP_TO_DATE)
+        self.assertEqual((view["last"]["scope"], view["last_full"]["scope"]), ([GAME_C], "all"))  # setUp's two passes
         self.assertEqual((view["limit_min_gb"], view["limit_max_gb"]), (0.5, 50.0))
         self.assertEqual(view["power_state"], "on")
 
@@ -1080,6 +1135,17 @@ class RealEntities(Base):
         attrs = status.extra_state_attributes
         self.assertEqual((attrs["copied"], attrs["mode"], attrs["progress"]), (3, sb.MODE_MANUAL, None))
         self.assertNotIn("waiting", attrs)
+
+    async def test_status_attributes_describe_the_full_pass(self):
+        await self.turn_on()
+        status = ents.PS4SaveBackupStatusSensor(self.entry)
+        status.hass = self.hass
+        await status.async_added_to_hass()
+        await self.back_up()
+        await self.back_up(GAME_C)  # nothing changed: 0 copied
+        self.assertEqual(self.rt().settings["last"]["copied"], 0)
+        attrs = status.extra_state_attributes
+        self.assertEqual((status.native_value, attrs["checked"], attrs["copied"]), (sb.STATUS_UP_TO_DATE, 3, 3))
 
     def test_progress_not_recorded(self):
         status = ents.PS4SaveBackupStatusSensor(self.entry)

@@ -71,7 +71,8 @@ class MediaPlayerEntity:
         return None
 
     def get_browse_image_url(self, media_content_type, media_content_id, media_image_id=None):
-        return f"/api/media_player_proxy/media_player.ps4/browse_media/{media_content_type}/{media_content_id}?token=t"
+        url = f"/api/media_player_proxy/media_player.ps4/browse_media/{media_content_type}/{media_content_id}?token=t"
+        return f"{url}&media_image_id={media_image_id}" if media_image_id else url
 
 
 class CoordinatorEntity:
@@ -814,6 +815,19 @@ class TitleListTests(unittest.TestCase):
         self.assertEqual(FTP_FETCHES, [("192.0.2.1", 2121, "E1", "CUSA90001", "/user/appmeta/CUSA90001/icon0.png")])
         self.assertEqual(run(e.async_get_browse_image("game", "CUSA00000")), (None, None))  # not on this console
         self.assertEqual(len(FTP_FETCHES), 1)
+
+    def test_cover_urls_carry_the_version(self):  # HA's proxy lets a browser keep an image 1 h: a changed cover = new URL
+        e, entry_data, _ = make({"power_state": "on", "title_id": "CUSA90003"}, GAMES)
+        entry_data["cover_versions"] = {"CUSA90001": "a1", "CUSA90003": "b2"}
+        base = "/api/media_player_proxy/media_player.ps4/browse_media/"
+        self.assertEqual(e.cover_url("CUSA90001"), base + "game/CUSA90001?token=t&media_image_id=a1")
+        self.assertEqual(e.cover_url("APOL00004"), base + "app/APOL00004?token=t", "no cached cover yet: no version")
+        recent = run(e.async_browse_media("", "recent"))
+        self.assertEqual(recent.children[0].thumbnail, base + "game/CUSA90003?token=t&media_image_id=b2")
+        self.assertEqual(e.media_image_hash, "CUSA90003.b2")
+        entry_data["cover_versions"] = {"CUSA90003": "c3"}  # the cover sync read the changed file
+        self.assertEqual(e.media_image_hash, "CUSA90003.c3")
+        self.assertEqual(run(e.async_get_media_image()), (b"png:CUSA90003", "image/png"), "same image, served as before")
 
     def test_panel_cover_urls(self):  # the Content tab: the media browser's tile URL, found through the entry data
         e, entry_data, _ = make({}, GAMES)

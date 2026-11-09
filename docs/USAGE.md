@@ -31,6 +31,10 @@ the Slims and originals in the [community table](https://gbatemp.net/threads/def
 78 °C on the CUH-12xx originals (one reading). Until HA has read the model (*Read console info*), and for a model
 not in that table, the top is 78 °C.
 
+**Fan changes in rest mode:** the payload loader doesn't run in rest, so a change made while the console is in rest
+or off is kept and sent after it wakes, with no game running. HA sends it when *Live temperatures* next reports the
+console's target; with that switch off, move the slider again once the console is on.
+
 Starting a game from an automation:
 
 ```yaml

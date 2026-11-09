@@ -307,7 +307,8 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
         """Run async_setup_entry; the feature hooks have their own suites, so here they only have to be called."""
         hass = SimpleNamespace(data={},
             config_entries=SimpleNamespace(async_forward_entry_setups=AsyncMock()),
-            services=SimpleNamespace(has_service=lambda *a: True))
+            services=SimpleNamespace(has_service=lambda *a: True),
+            async_add_executor_job=AsyncMock(return_value={}))  # the cached covers' versions: none here
         global_state = self.integration._global(hass)
         for key in global_state:
             global_state[key] = True

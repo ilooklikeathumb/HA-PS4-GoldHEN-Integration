@@ -7,7 +7,7 @@ from collections import deque
 import logging
 from pathlib import Path
 import re
-from typing import Any
+from typing import Any, Callable
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +17,8 @@ CONST = ROOT / "custom_components/ps4_goldhen/const.py"
 
 def load_state_machine():
     """Exec const.py, the module-level regexes/constants and KlogStateMachine from __init__.py — no HA needed."""
-    ns: dict[str, Any] = {"re": re, "deque": deque, "Any": Any, "_LOGGER": logging.getLogger("klog-power-test")}
+    ns: dict[str, Any] = {"re": re, "deque": deque, "Any": Any, "Callable": Callable,
+                          "_LOGGER": logging.getLogger("klog-power-test")}
     exec(compile(CONST.read_text(), str(CONST), "exec"), ns)
     keep = []
     for node in ast.parse(INIT.read_text()).body:
@@ -364,6 +365,84 @@ class UnreachableTests(unittest.TestCase):
         self.assertEqual(sm.power_state, "on")
 
 
+class RefusedAfterDropTests(unittest.TestCase):
+    """A menu Restart logs no shutdown line: klog drops (ETIMEDOUT / EOF), then the console refuses it (111) until
+    GoldHEN is loaded again. Rest refuses too, so DDP decides."""
+
+    def dropped(self):
+        sm = KlogStateMachine()
+        sm.klog_connected = True
+        sm.on_klog_connected(0.0)
+        feed(sm, WAKE + [GAME_FOCUS])
+        sm.klog_connected = False
+        sm.on_klog_disconnected()
+        return sm
+
+    def test_no_ddp_reply_means_off(self):
+        sm = self.dropped()
+        self.assertTrue(sm.dropped_while_on)
+        self.assertTrue(sm.on_klog_refused(None))
+        snap = sm.snapshot()
+        self.assertEqual((snap["power_state"], snap["title_id"], snap["suspended_title_id"]), ("off", None, None))
+        self.assertEqual(sm.last_reason, "klog_refused_after_drop")
+        self.assertFalse(sm.dropped_while_on)
+
+    def test_ddp_on_still_means_off(self):  # on without GoldHEN shows off, as after a cold boot
+        sm = self.dropped()
+        self.assertTrue(sm.on_klog_refused(200))
+        self.assertEqual(sm.power_state, "off")
+
+    def test_ddp_standby_means_rest_and_unknown_suspended(self):
+        sm = self.dropped()
+        self.assertTrue(sm.on_klog_refused(620))
+        self.assertEqual((sm.power_state, sm.current_title_id), ("rest", None))
+        self.assertEqual(sm.last_reason, "klog_refused_ddp_rest")
+        self.assertFalse(sm.suspended_known)  # HA didn't see the rest begin: turn on sends the resume payload
+
+    def test_only_the_first_refusal_counts(self):  # retried every 10 s
+        sm = self.dropped()
+        sm.on_klog_refused(None)
+        sm.on_klog_disconnected()
+        self.assertFalse(sm.dropped_while_on)
+        self.assertFalse(sm.on_klog_refused(None))
+
+    def test_a_failed_connect_in_between_keeps_it(self):  # a connect timeout before the first refusal
+        sm = self.dropped()
+        sm.on_klog_disconnected()
+        self.assertTrue(sm.on_klog_refused(None))
+
+    def test_rest_seen_before_the_drop_changes_nothing(self):
+        sm = KlogStateMachine()
+        sm.klog_connected = True
+        sm.on_klog_connected(0.0)
+        feed(sm, WAKE + ENTER_REST)
+        sm.on_klog_disconnected()
+        self.assertFalse(sm.on_klog_refused(None))
+        self.assertEqual(sm.power_state, "rest")
+
+    def test_reconnect_clears_it(self):  # a dropped socket, then klog right back (another client, a blip)
+        sm = self.dropped()
+        sm.on_klog_connected(100.0)
+        self.assertFalse(sm.on_klog_refused(None))
+        self.assertEqual((sm.power_state, sm.current_title_id), ("on", "CUSA90007"))
+
+    def test_refused_before_any_connect_changes_nothing(self):  # HA started while the console runs without GoldHEN
+        sm = KlogStateMachine()
+        sm.on_ddp_status(200, None)
+        sm.on_klog_disconnected()
+        self.assertFalse(sm.on_klog_refused(None))
+        self.assertEqual(sm.power_state, "on")
+
+    def test_klog_back_after_the_restart_is_a_wake(self):
+        sm = self.dropped()
+        sm.on_klog_refused(None)
+        sm.klog_connected = True
+        sm.on_klog_connected(200.0)
+        self.assertTrue(sm.tick(200.0 + GRACE))
+        self.assertEqual(sm.power_state, "on")
+        self.assertIsNone(sm.current_title_id)
+
+
 class StaleKlogTests(unittest.TestCase):
     """DDP said on while klog still said rest (woke from deep rest without HA)."""
 
@@ -408,6 +487,14 @@ class DdpStatusTests(unittest.TestCase):
         feed(sm, WAKE + [GAME_FOCUS])
         self.assertFalse(sm.on_ddp_status(200, "CUSA90005"))
         self.assertEqual(sm.current_title_id, "CUSA90007")
+
+    def test_game_behind_the_home_screen_stays_there(self):  # DDP names a game in the background too
+        sm = KlogStateMachine()
+        sm.on_klog_connected(0.0)
+        feed(sm, WAKE + [GAME_FOCUS, HOME_FOCUS])
+        sm.on_klog_connected(100.0)  # klog reconnected
+        self.assertFalse(sm.on_ddp_status(200, "CUSA90007"))
+        self.assertEqual((sm.current_title_id, sm.suspended_title_id), (None, "CUSA90007"))
 
     def test_rest_ignored(self):
         sm = KlogStateMachine()
@@ -504,6 +591,46 @@ class SuspendedKnownTests(unittest.TestCase):
         sm = self.watched()
         feed(sm, [GAME_FOCUS] + REST_FROM_GAME + WAKE)
         self.assertEqual((sm.power_state, sm.suspended_known, sm.suspended_title_id), ("on", True, "CUSA90007"))
+
+
+class InstalledNpxsTitleTests(unittest.TestCase):
+    """Homebrew can take a system-style NPXS ID (the homebrew Store is NPXS39041). App.db listing it as installed
+    makes it a title like any other; the console's own NPXS apps and the home screen stay the home screen."""
+
+    STORE = "NPXS39041"
+
+    def machine(self, installed=None):
+        sm = KlogStateMachine(installed or (lambda tid: tid == self.STORE))
+        feed(sm, WAKE)
+        return sm
+
+    def test_installed_npxs_app_takes_focus(self):
+        sm = self.machine()
+        feed(sm, [f"<118>[SL] AppFocusChanged [NPXS20001] -> [{self.STORE}]"])
+        self.assertEqual((sm.current_title_id, sm.last_reason), (self.STORE, "sl_focus_game"))
+        feed(sm, [f"<118>[SL] AppFocusChanged [{self.STORE}] -> [NPXS20001]"])
+        self.assertIsNone(sm.current_title_id)
+
+    def test_built_in_npxs_app_stays_home_screen(self):  # the Internet Browser runs inside the home screen
+        sm = self.machine()
+        self.assertFalse(sm.ingest("<118>[SL] AppFocusChanged [NPXS20001] -> [NPXS20102]"))
+        self.assertIsNone(sm.current_title_id)
+
+    def test_no_app_db_yet_is_home_screen(self):  # before the first app.db pull, as before
+        sm = KlogStateMachine()
+        feed(sm, WAKE + [f"<118>[SL] AppFocusChanged [NPXS20001] -> [{self.STORE}]"])
+        self.assertIsNone(sm.current_title_id)
+
+    def test_home_screen_never_a_title(self):
+        sm = self.machine(installed=lambda tid: True)
+        feed(sm, [GAME_FOCUS, "<118>[SL] AppFocusChanged [CUSA90007] -> [NPXS20001]"])
+        self.assertIsNone(sm.current_title_id)
+
+    def test_ddp_names_it_at_connect(self):
+        sm = KlogStateMachine(lambda tid: tid == self.STORE)
+        sm.on_klog_connected(100.0)
+        self.assertTrue(sm.on_ddp_status(200, self.STORE))
+        self.assertEqual((sm.power_state, sm.current_title_id), ("on", self.STORE))
 
 
 if __name__ == "__main__":

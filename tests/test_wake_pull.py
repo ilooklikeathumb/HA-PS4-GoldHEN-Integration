@@ -197,6 +197,7 @@ class SyncCoversTests(unittest.TestCase):
         titles = listed if listed is not None else missing
         ns = load(ftp_session=types.SimpleNamespace(run=run), _refresh_cached_covers=refresh_cached_covers,
                   _fetch_covers=fetch_covers, _missing_covers=missing_covers, _COVERS_PER_SESSION=2,
+                  _cover_versions=lambda console: {"T1": f"{console}:{len(runs)}"},
                   ps4_db=types.SimpleNamespace(title_list=lambda game_map: [(tid, tid) for tid in titles]))
         return ns, runs
 
@@ -223,16 +224,20 @@ class SyncCoversTests(unittest.TestCase):
                 data["klog_state_machine"].power_state = POWER_REST
 
         ns, runs = self.setup(["T1", "T2", "T3", "T4"], on_run=rest_after_first_batch)
-        self.sync(ns, entry())
+        data = entry()
+        self.sync(ns, data)
         self.assertEqual([name for name, _ in runs], ["refresh_cached_covers", "fetch_covers"])
+        self.assertEqual(data["cover_versions"], {"T1": "E1:2"}, "the versions are read after the last FTP session")
 
     def test_failure_is_a_debug_line(self):
         for fail in ("refresh_cached_covers", "fetch_covers"):
             with self.subTest(fail=fail):
                 ns, runs = self.setup(["T1", "T2", "T3"], fail=fail)
+                data = entry()
                 with self.assertNoLogs("wake-pull-test", level="WARNING"):
-                    self.sync(ns, entry())
+                    self.sync(ns, data)
                 self.assertEqual(runs[-1][0], fail, "nothing after the failure")
+                self.assertIn("cover_versions", data, "what got through still gets its new URL")
 
 
 if __name__ == "__main__":

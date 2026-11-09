@@ -123,6 +123,12 @@ class TitleListTests(unittest.TestCase):
         self.assertFalse(db.is_built_in(self.game_map, "NPXS39041"))  # homebrew with a system-style ID
         self.assertFalse(db.is_built_in(self.game_map, "CUSA00000"))  # not on this console
 
+    def test_is_listed(self):  # klog takes these as a title, never the home screen
+        self.assertTrue(db.is_listed(self.game_map, "NPXS39041"))   # homebrew with a system-style ID
+        self.assertTrue(db.is_listed(self.game_map, "APOL00004"))
+        self.assertFalse(db.is_listed(self.game_map, "NPXS20102"))  # the Internet Browser
+        self.assertFalse(db.is_listed(self.game_map, "CUSA00000"))  # not on this console
+
     def test_no_can_remove_column(self):  # the category still tells the built-in apps
         game_map = db._extract_game_map(build_app_db(without=("canRemove",)))
         self.assertIsNone(game_map["CUSA90002"]["can_remove"])

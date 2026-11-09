@@ -43,7 +43,8 @@ class ServicesTests(unittest.IsolatedAsyncioTestCase):
         hass = SimpleNamespace(data={},
             config_entries=SimpleNamespace(async_forward_entry_setups=AsyncMock(),
                                            async_entries=lambda domain: self.entries),
-            services=SimpleNamespace(has_service=lambda domain, name: name in self.admin, async_register=self.plain))
+            services=SimpleNamespace(has_service=lambda domain, name: name in self.admin, async_register=self.plain),
+            async_add_executor_job=AsyncMock(return_value={}))  # the cached covers' versions: none here
         for key in (state := self.integration._global(hass)):
             state[key] = True
         entry = SimpleNamespace(entry_id="e0", data=dict(CONSOLES[0]),

@@ -2113,18 +2113,24 @@ class PS4GoldHENPanel extends HTMLElement {
       </div>`;
   }
 
-  // game_open names what the last backup skipped (the game may be closed by now)
+  // what went wrong in the last backup of everything (status follows it; game_open names what it skipped, the game may
+  // be closed by now), then the newest backup's date, and the last complete backup's when the newest wasn't one
   _svStatusLine(s) {
-    const words = {
-      never: "Never backed up", backing_up: "Backing up", up_to_date: "Up to date", limit_reached: "Limit reached",
-      failed: "Failed",
-    };
-    const skipped = (s.last?.open || []).join(", ") || "a game";
-    const parts = [s.status === "game_open"
-      ? `The last backup skipped ${skipped}: it was open on the PS4. Close it, then back up again`
-      : words[s.status] || s.status];
+    const words = {backing_up: "Backing up", limit_reached: "Limit reached", failed: "Failed", stopped: "Stopped"};
+    const full = s.last_full || {};
+    const skipped = (full.open || []).join(", ") || "a game";
+    const parts = [];
+    if (s.status === "game_open") {
+      parts.push(`The last backup skipped ${skipped}: it was open on the PS4. Close it, then back up again`);
+    } else if (words[s.status]) {
+      parts.push(words[s.status]);
+    }
+    const newest = s.last?.finished;
+    if (newest && newest !== s.last_success) parts.push(`last backup ${this._svWhen(newest)}`);
     if (s.last_success) parts.push(`last complete backup ${this._svWhen(s.last_success)}`);
-    if (s.status === "failed" && s.last?.error) parts.push(s.last.error);
+    if (s.status === "failed" && full.error) parts.push(full.error);
+    if (!parts.length) return "Never backed up";
+    parts[0] = parts[0][0].toUpperCase() + parts[0].slice(1);
     return parts.join(" · ");
   }
 

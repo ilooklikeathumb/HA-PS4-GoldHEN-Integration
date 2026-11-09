@@ -3,6 +3,7 @@
 Runs the real cover helpers from __init__.py (extracted, like test_db_refresh) against a fake console FTP.
 """
 import ast
+import contextlib
 import ftplib
 import importlib.util
 import io
@@ -27,11 +28,13 @@ spec.loader.exec_module(listing)
 _HELPERS = {
     "_ICON_PATH", "_ICON_GONE", "_cover_cache_path", "_read_cached_cover", "_write_cached_cover", "_fetch_cover_ftp",
     "_read_or_fetch_cover", "_console_icon_size", "_refresh_cached_covers", "_drop_shared_cover_cache",
+    "_cover_versions",
 }
 
 
 def load_helpers(cover_dir: Path) -> dict[str, Any]:
     ns: dict[str, Any] = {"_LOGGER": logging.getLogger("cover-cache-test"), "Path": Path, "io": io, "os": os,
+                          "contextlib": contextlib,
                           "Any": Any, "COVER_CACHE_DIR": str(cover_dir), "list_directory": listing.list_directory}
     keep = [node for node in ast.parse(INIT.read_text()).body
             if (isinstance(node, ast.FunctionDef) and node.name in _HELPERS)
@@ -149,6 +152,21 @@ class CoverCacheTests(unittest.TestCase):
         self.assertIn("TYPE I", commands)
         self.assertEqual([c for c in commands if c.startswith("RETR")], [f"RETR {ICON('CUSA00001')}"])
         self.assertNotIn("MLSD", commands, "SIZE answered: no listings")
+
+    def test_versions_follow_the_cached_file(self):  # media_player.py puts them in the cover URLs
+        stale = self.cache("E1", "CUSA00001", b"old")
+        self.cache("E1", "CUSA00002", b"same icon")
+        self.cache("E2", "CUSA00003", b"other console")
+        os.utime(stale, ns=(1_000_000_000, 1_000_000_000))
+        before = self.ns["_cover_versions"]("E1")
+        self.assertEqual(sorted(before), ["CUSA00001", "CUSA00002"], "this console's covers only")
+        self.assertEqual(before["CUSA00001"], format(1_000_000_000, "x"))
+        FakeConsoleFTP.files = {ICON("CUSA00001"): b"restyled icon", ICON("CUSA00002"): b"same icon"}
+        self.assertEqual(self.refresh(), 1)
+        after = self.ns["_cover_versions"]("E1")
+        self.assertNotEqual(after["CUSA00001"], before["CUSA00001"], "a changed cover gets a new version")
+        self.assertEqual(after["CUSA00002"], before["CUSA00002"])
+        self.assertEqual(self.ns["_cover_versions"]("E9"), {}, "no folder yet")
 
     def test_uninstalled_title_is_dropped(self):
         gone = self.cache("E1", "CUSA00009", b"icon")

@@ -99,7 +99,9 @@ _STORE_VERSION = 1
 _DEFAULTS: dict[str, Any] = {
     "mode": MODE_MANUAL, "limit_gb": DEFAULT_LIMIT_GB, "folder": None,
     "users": {},       # user ID → folder name, fixed when first seen (renaming the user doesn't split the copies)
-    "last": None, "last_success": None,
+    # the newest pass of any scope (the panel's result text), the newest pass over everything (Status), and when a
+    # pass over everything last finished with all of it copied (Last save backup)
+    "last": None, "last_full": None, "last_success": None,
     "sent": None,      # what HA last put in this console's Fake USB folder: {when, from, games, bytes}
     # The files HA uploaded there and hasn't deleted, recorded before the first upload; the only files Remove from PS4
     # (or the next send) deletes. None = saved before this list was kept: `sent` names them.
@@ -173,20 +175,36 @@ def _power(hass: HomeAssistant, entry_id: str) -> str | None:
 
 
 def status(rt: _Runtime) -> str:
-    last = rt.settings["last"]
+    """The console-wide state: the last pass over everything. A pass for one game or a few saves shows only while it
+    runs."""
+    last = rt.settings["last_full"]
     if rt.running:
         return STATUS_BACKING_UP
     return last["state"] if last else STATUS_NEVER
+
+
+def _old_last_full(settings: dict[str, Any]) -> dict[str, Any] | None:
+    """`last_full` for settings saved before it was kept: `last` if that pass covered everything, else the time
+    `last_success` gives."""
+    last = settings["last"]
+    if last and last.get("scope") == "all":
+        return last
+    if settings["last_success"]:
+        return {"state": STATUS_UP_TO_DATE, "finished": settings["last_success"], "scope": "all"}
+    return None
 
 
 # ── Setup ──────────────────────────────────────────────────────────────────────
 
 async def async_setup(hass: HomeAssistant, entry: ConfigEntry, coordinator) -> None:
     store: Store = Store(hass, _STORE_VERSION, f"{DOMAIN}.saves.{entry.entry_id}")
-    rt = _Runtime(entry, store, {**copy.deepcopy(_DEFAULTS), **(await store.async_load() or {})})
+    stored = await store.async_load() or {}
+    rt = _Runtime(entry, store, {**copy.deepcopy(_DEFAULTS), **stored})
     if rt.settings["mode"] not in MODES:  # a mode this version doesn't have
         rt.settings["mode"] = MODE_MANUAL
     rt.settings.pop("pending", None)  # a key this version doesn't have
+    if "last_full" not in stored:
+        rt.settings["last_full"] = _old_last_full(rt.settings)
     hass.data[DOMAIN][entry.entry_id]["saves"] = rt
     registry = er.async_get(hass)
     old_id = _OLD_SWITCH_UNIQUE_ID.format(domain=DOMAIN, entry_id=entry.entry_id)
@@ -430,8 +448,10 @@ async def _async_backup(hass: HomeAssistant, rt: _Runtime, titles: set[str] | No
         finished = dt_util.utcnow().isoformat()
         rt.settings["last"] = {"state": state, "finished": finished, "scope": sorted(titles) if titles else "all",
                                "error": error, **result}
-        if state == STATUS_UP_TO_DATE and titles is None:  # only a pass over everything
-            rt.settings["last_success"] = finished
+        if titles is None:  # only a pass over everything sets Status and Last save backup
+            rt.settings["last_full"] = rt.settings["last"]
+            if state == STATUS_UP_TO_DATE:
+                rt.settings["last_success"] = finished
         await _async_rescan(hass, rt)
         await _async_save(hass, rt)
     return result
@@ -915,7 +935,7 @@ def settings_view(hass: HomeAssistant, rt: _Runtime) -> dict[str, Any]:
         "limit_min_gb": LIMIT_MIN_GB, "limit_max_gb": LIMIT_MAX_GB,
         "folder": str(folder) if folder else None, "usage": rt.usage, "running": rt.running,
         "stopping": rt.running and rt.stop.is_set(), "progress": rt.progress, "last": rt.settings["last"],
-        "last_success": rt.settings["last_success"],
+        "last_full": rt.settings["last_full"], "last_success": rt.settings["last_success"],
         "status": status(rt), "power_state": _power(hass, rt.entry.entry_id),
         "sent": rt.settings["sent"],
     }
@@ -942,6 +962,8 @@ async def _ws_get(hass: HomeAssistant, msg: dict) -> dict[str, Any]:
     rt = runtime(hass, msg["entry_id"])
     if rt is None:
         raise HomeAssistantError("Unknown PS4")
+    if not rt.running:  # copies changed outside HA (the Samba share, a file manager) count from the next panel read
+        await _async_rescan(hass, rt)
     return settings_view(hass, rt)
 
 

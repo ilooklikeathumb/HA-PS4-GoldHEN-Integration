@@ -131,7 +131,12 @@ class PS4MediaPlayer(CoordinatorEntity, MediaPlayerEntity):
     def cover_url(self, tid: str) -> str:
         """A title's cover as the media browser shows it: HA's media player proxy (this entity's access token), served
         from the console's cached icon0.png."""
-        return self.get_browse_image_url(self._media_type(tid), tid)
+        return self.get_browse_image_url(self._media_type(tid), tid, self._cover_version(tid))
+
+    def _cover_version(self, tid: str) -> str | None:
+        """The cached cover's version (`_cover_versions`), part of every cover URL: a changed cover gets a new
+        address, so a browser doesn't show the old one for the hour HA's proxy lets it cache an image."""
+        return self._entry_data.get("cover_versions", {}).get(tid.upper())
 
     def _power(self) -> str | None:
         return (self.coordinator.data or {}).get("power_state")
@@ -241,8 +246,10 @@ class PS4MediaPlayer(CoordinatorEntity, MediaPlayerEntity):
 
     @property
     def media_image_hash(self) -> str | None:
-        # the console's own icon0.png, served by async_get_media_image
-        return self._tid()
+        # the console's own icon0.png, served by async_get_media_image; its version makes a changed cover a new URL
+        tid = self._tid()
+        version = self._cover_version(tid) if tid else None
+        return f"{tid}.{version}" if version else tid
 
     async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
         tid = self._tid()
@@ -340,8 +347,8 @@ class PS4MediaPlayer(CoordinatorEntity, MediaPlayerEntity):
         media_type = self._media_type(tid)
         return BrowseMedia(
             media_class=MediaClass.APP if self._is_app(tid) else MediaClass.GAME,
-            media_content_id=tid, media_content_type=media_type, title=name,
-            can_play=True, can_expand=False, thumbnail=self.get_browse_image_url(media_type, tid),
+            media_content_id=tid, media_content_type=media_type, title=name, can_play=True, can_expand=False,
+            thumbnail=self.get_browse_image_url(media_type, tid, self._cover_version(tid)),
         )
 
     @staticmethod
@@ -359,7 +366,7 @@ class PS4MediaPlayer(CoordinatorEntity, MediaPlayerEntity):
             media_class=MediaClass.DIRECTORY, media_content_id=_BROWSE_FOLDER + console_folder["id"],
             media_content_type="", title=console_folder["name"], can_play=False, can_expand=True,
             children_media_class=MediaClass.APP if all(map(self._is_app, titles)) else MediaClass.GAME,
-            thumbnail=self.get_browse_image_url(self._media_type(cover), cover),
+            thumbnail=self.get_browse_image_url(self._media_type(cover), cover, self._cover_version(cover)),
         )
 
     async def _async_layout(self) -> dict[str, list]:

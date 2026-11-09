@@ -82,7 +82,7 @@ class PS4SaveBackupStatusSensor(_SaveBackupEntity, SensorEntity):
         rt = self._rt()
         if rt is None:
             return None
-        last = rt.settings["last"] or {}
+        last = rt.settings["last_full"] or {}  # the pass whose state this shows
         return {
             "mode": rt.settings["mode"],
             "last_finished": last.get("finished"),

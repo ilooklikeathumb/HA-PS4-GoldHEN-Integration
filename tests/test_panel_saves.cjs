@@ -414,12 +414,42 @@ async function main() {
     assert.match(html, /<button class="btn btn-save" data-act="ask-backup" disabled>/);
     assert.match(html, /data-act="read-ps4" disabled>Refresh/);
     assert.match(html, /data-act="clear-sent" disabled>Remove from PS4/);
-    assert.match(html, /Up to date · last complete backup /);
+    assert.match(html, /id="sv-status-line">Last complete backup /);
     ({p} = await open({...settings, power_state: 'off'}, ENTRIES, {...consoleRead(), read_at: null, users: [], fake_usb: []}));
     html = p.shadowRoot.innerHTML;
     assert.match(html, /The PS4 is off: turn it on to see its saves\./);
     assert.match(html, /data-act="select" data-pane="ps4" disabled>Select/);
     console.log('PASS: asleep: the last read or a hint, Back up / Refresh / Remove disabled');
+  }
+
+  // Status = the last backup of everything: a later one-game pass doesn't change what the line names
+  {
+    const oneGame = {state: 'failed', scope: ['CUSA90003'], open: ['Game C'], error: 'one-game error'};
+    const settings = {...settingsFor('manual'), status: 'game_open', last: oneGame,
+      last_full: {state: 'game_open', scope: 'all', open: ['Game F']}};
+    const {p} = await open(settings);
+    assert.match(p.shadowRoot.innerHTML, /The last backup skipped Game F: it was open on the PS4/);
+    assert.doesNotMatch(p.shadowRoot.innerHTML, /skipped Game C/);
+    const failed = {...settings, status: 'failed', last_full: {state: 'failed', scope: 'all', error: 'full-pass error'}};
+    assert.equal(p._svStatusLine(failed), 'Failed · full-pass error');
+    assert.equal(p._svStatusLine({...settingsFor('manual'), last: oneGame}), 'Never backed up');
+    console.log('PASS: the status line names the last backup of everything');
+
+    // dates only when nothing went wrong: the newest backup, and the last complete one when the newest wasn't
+    const full = '2026-10-25T04:57:59Z', game = '2026-10-26T04:54:24Z';
+    const ok = {...settingsFor('manual'), status: 'up_to_date', last_success: full,
+      last_full: {state: 'up_to_date', scope: 'all', finished: full}};
+    const when = (iso) => p._svWhen(iso);
+    assert.equal(p._svStatusLine({...ok, last: {state: 'up_to_date', scope: 'all', finished: full}}),
+      `Last complete backup ${when(full)}`);
+    assert.equal(p._svStatusLine({...ok, last: {state: 'up_to_date', scope: ['CUSA90003'], finished: game}}),
+      `Last backup ${when(game)} · last complete backup ${when(full)}`);
+    assert.equal(p._svStatusLine({...settingsFor('manual'), last: {state: 'up_to_date', scope: ['CUSA90003'], finished: game}}),
+      `Last backup ${when(game)}`, 'one-game backups only: no complete one to name');
+    assert.equal(p._svStatusLine({...ok, status: 'stopped', last: {state: 'stopped', scope: 'all', finished: game}}),
+      `Stopped · last backup ${when(game)} · last complete backup ${when(full)}`);
+    assert.doesNotMatch(p._svStatusLine({...ok, last: {finished: full}}), /Up to date/);
+    console.log('PASS: the status line dates the newest backup and the last complete one');
   }
 
   {

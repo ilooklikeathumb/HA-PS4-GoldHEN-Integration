@@ -126,8 +126,8 @@ async def async_close_title(hass: HomeAssistant, entry: ConfigEntry, title_id: s
     if not _TITLE_ID.fullmatch(tid):
         raise HomeAssistantError(f"Not a PS4 title ID: {title_id}")
     if tid.startswith(_SYSTEM_PREFIX):
-        raise HomeAssistantError(f"{tid} is a system app: HA can't close it (the Internet Browser runs inside the "
-                                 "home screen). Close it on the PS4")
+        raise HomeAssistantError(f"HA doesn't close {tid}: the console's own apps use NPXS title IDs, and the "
+                                 "Internet Browser runs inside the home screen. Close it on the PS4")
     await _async_send(hass, entry, tid, "Close", close_only=True)
 
 

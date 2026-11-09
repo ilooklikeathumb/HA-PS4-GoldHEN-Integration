@@ -14,7 +14,7 @@ from collections import deque
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from aiohttp import web
 import voluptuous as vol
@@ -108,7 +108,7 @@ _PANEL_SIDEBAR_ICON   = "mdi:sony-playstation"
 _PANEL_WEBCOMPONENT   = "ps4-goldhen-panel"
 
 _JS_STATIC_URL            = "/api/ps4_goldhen/frontend/ps4-goldhen-panel.js"
-_JS_MODULE_URL            = f"{_JS_STATIC_URL}?v=1.2.0"  # cache bust: change it with every panel change
+_JS_MODULE_URL            = f"{_JS_STATIC_URL}?v=1.3.0"  # cache bust: change it with every panel change
 _LOGO_STATIC_URL          = "/api/ps4_goldhen/frontend/goldhen_logo.png"
 _PAYLOAD_ICONS_STATIC_URL = "/api/ps4_goldhen/frontend/payload_icons"
 
@@ -460,6 +460,17 @@ def _missing_covers(console: str, tids: list[str]) -> list[str]:
     return [tid for tid in tids if not _cover_cache_path(console, tid).exists()]
 
 
+def _cover_versions(console: str) -> dict[str, str]:
+    """Blocking — each cached cover's version (its file's mtime). The media player puts it in the cover's URL, so a
+    changed cover gets a new address: HA's image proxy lets a browser keep an image for an hour."""
+    folder = Path(COVER_CACHE_DIR) / console
+    versions: dict[str, str] = {}
+    for cache_file in sorted(folder.glob("*.png")) if folder.is_dir() else []:
+        with contextlib.suppress(OSError):  # dropped by a cover check since the listing
+            versions[cache_file.stem] = format(cache_file.stat().st_mtime_ns, "x")
+    return versions
+
+
 def _fetch_covers(host: str, ftp_port: int, console: str, tids: list[str]) -> int:
     """Blocking — fetch these titles' icon0.png into the console's cache in one FTP session; a title without an icon
     (550) is skipped. Returns how many were fetched."""
@@ -492,7 +503,10 @@ def _drop_shared_cover_cache() -> None:
 # ── Klog state machine ─────────────────────────────────────────────────────────
 
 class KlogStateMachine:
-    def __init__(self) -> None:
+    def __init__(self, installed: Callable[[str], bool] | None = None) -> None:
+        # whether app.db lists a title as installed: homebrew can take a system-style NPXS ID (the homebrew Store
+        # does), and an installed one is a title like any other, never the home screen
+        self._installed = installed or (lambda _tid: False)
         self.current_title_id: str | None = None
         self.last_reason       = "init"
         self.last_signal_line  = ""
@@ -503,6 +517,8 @@ class KlogStateMachine:
         self.power_trigger: str | None = None  # last SceSystemStateMgr Trigger Code (REMOTE_PLAY, HDMI_CEC, MISC…)
         self._connected_at: float | None = None
         self._rest_or_off_seen_since_connect = False
+        # klog dropped while the state said on, with no rest / shutdown line on that connection (`on_klog_refused`)
+        self._dropped_while_on = False
         self.no_user_logged_in: bool = False  # on the choose-user screen
         # the user who logged in last (8 hex, as klog writes it), kept through rest: the media browser shows
         # their home-screen folders
@@ -519,6 +535,13 @@ class KlogStateMachine:
         # on, but klog silent and no DDP reply (`on_ddp_silence_check`): frozen
         self.not_responding: bool = False
         self._ddp_misses = 0
+
+    def _is_title(self, value: str | None) -> bool:
+        """A game or app: any title ID but the console's own (NPXS), and an NPXS one app.db lists as installed."""
+        if _is_real_game_title_id(value):
+            return True
+        tid = (value or "").strip().upper()
+        return bool(_TITLE_ID_RE.fullmatch(tid)) and tid != _HOME_SCREEN_APP_ID and self._installed(tid)
 
     def snapshot(self) -> dict[str, Any]:
         state = self.current_title_id if self.current_title_id else _HOME_SCREEN_STATE
@@ -586,7 +609,7 @@ class KlogStateMachine:
         m = _KLOG_SL_FOCUS_PATTERN.search(line)
         if m:
             new_app = m.group(2).strip().upper()
-            if _is_real_game_title_id(new_app):
+            if self._is_title(new_app):
                 # a game taking focus means someone is playing, even if the WORKING line was missed
                 power_changed = self._set_power(POWER_ON, "sl_focus_game", line)
                 return self._set(new_app, "sl_focus_game", line) or power_changed
@@ -604,14 +627,14 @@ class KlogStateMachine:
         m = _KLOG_BGFT_GAME_START.search(line)
         if m:
             tid = m.group(1).strip().upper()
-            if _is_real_game_title_id(tid):
+            if self._is_title(tid):
                 self._pending_launch = tid
                 return self._set(tid, "bgft_game_will_start", line)
 
         m = _KLOG_LNC_LAUNCH_PATTERN.search(line)
         if m:
             tid = m.group(1).strip().upper()
-            if _is_real_game_title_id(tid):
+            if self._is_title(tid):
                 self._pending_launch = tid
                 self.last_reason      = "lnc_launch_pending"
                 self.last_signal_line = line[-300:]
@@ -696,7 +719,33 @@ class KlogStateMachine:
     def on_klog_connected(self, now: float) -> None:
         self._connected_at = now
         self._rest_or_off_seen_since_connect = False
+        self._dropped_while_on = False
         self._clear_not_responding()
+
+    def on_klog_disconnected(self) -> None:
+        """Klog's connection ended (or a connect failed). Ending while on, with no rest / shutdown line on that
+        connection, leaves the next refused connect to `on_klog_refused`."""
+        if self.power_state != POWER_ON or self._rest_or_off_seen_since_connect:
+            self._dropped_while_on = False
+        elif self._connected_at is not None:
+            self._dropped_while_on = True
+
+    @property
+    def dropped_while_on(self) -> bool:
+        return self._dropped_while_on
+
+    def on_klog_refused(self, code: int | None) -> bool:
+        """The first connect refused (111) after klog dropped while on: the console restarted (a menu Restart logs no
+        shutdown line) or GoldHEN stopped. `code` = DDP's answer then: `620` = rest; no reply or `200` = off, as a
+        console that's on without GoldHEN shows after a cold boot. Klog connecting again turns it on (the wake)."""
+        if not self._dropped_while_on:
+            return False
+        self._dropped_while_on = False
+        if code == 620:
+            changed = self._set_power(POWER_REST, "klog_refused_ddp_rest", "")
+            self.suspended_known = False  # HA didn't see the rest begin
+            return changed
+        return self._set_power(POWER_OFF, "klog_refused_after_drop", "")
 
     def on_klog_heard(self) -> bool:
         """Klog sent data: the console is alive."""
@@ -739,7 +788,8 @@ class KlogStateMachine:
         """DDP's answer at entry setup and each klog connect. Klog only learns the game from the next
         AppFocusChanged, so without this an HA restart / reload shows the home screen while a game runs.
         `200` = on; `running-app-titleid` = the running game, also while it's in the background (still reported
-        after the PS button), as HA core's ps4 shows it. Never overrides what klog has seen."""
+        after the PS button), as HA core's ps4 shows it. Never overrides what klog has seen, so a game klog saw
+        go behind the home screen stays there."""
         if code != 200 or self._rest_or_off_seen_since_connect:
             return False
         changed = False
@@ -748,7 +798,8 @@ class KlogStateMachine:
             self.last_reason      = "ddp_on_at_connect"
             self.last_signal_line = ""
             changed = True
-        if self.current_title_id is None and _is_real_game_title_id(title_id):
+        if (self.current_title_id is None and self._is_title(title_id)
+                and title_id.strip().upper() != self.suspended_title_id):
             changed = self._set(title_id.strip().upper(), "ddp_running_app", "") or changed
         return changed
 
@@ -912,6 +963,25 @@ async def _klog_stale_check(
     return True
 
 
+async def _klog_refused_check(hass: HomeAssistant, entry_id: str, host: str) -> None:
+    """Klog refused right after it dropped while on (`on_klog_refused`): one DDP search tells rest from off. The
+    listener publishes the change with its disconnect update."""
+    entry_data = hass.data[DOMAIN].get(entry_id)
+    if not entry_data or not entry_data["klog_state_machine"].dropped_while_on:
+        return
+    state_machine = entry_data["klog_state_machine"]
+    try:
+        reply = await async_search(host)
+    except OSError as err:  # can't ask: same as no reply
+        _LOGGER.debug("Refused klog check: DDP to %s failed: %s", host, err)
+        reply = None
+    code = reply.code if reply is not None else None
+    if state_machine.on_klog_refused(code):
+        _LOGGER.info("Klog at %s dropped and now refuses (restart, or GoldHEN stopped): PS4 %s (DDP %s)",
+                     host, state_machine.power_state, code if code is not None else "no reply")
+        entry_data["klog_data"].update(state_machine.snapshot())
+
+
 async def _klog_frozen_check(
     hass: HomeAssistant, entry_id: str, host: str, coordinator: DataUpdateCoordinator, silent_for: float
 ) -> None:
@@ -1064,6 +1134,8 @@ async def _klog_listener_task(
                 _LOGGER.debug(
                     "Klog unavailable (PS4 off/rest) %s:%d: %s", host, port, err
                 )
+                if isinstance(err, ConnectionRefusedError):
+                    await _klog_refused_check(hass, entry_id, host)
             elif failing:
                 _LOGGER.debug("Klog connection error for %s:%d: %s", host, port, err_str or type(err).__name__)
             else:
@@ -1083,6 +1155,7 @@ async def _klog_listener_task(
         entry_data = hass.data[DOMAIN].get(entry_id)
         if entry_data:
             entry_data["klog_state_machine"].klog_connected = False
+            entry_data["klog_state_machine"].on_klog_disconnected()
             entry_data["klog_data"]["klog_connected"] = False
             coordinator.async_set_updated_data(
                 {**(coordinator.data or {}), **entry_data["klog_data"]}
@@ -1167,7 +1240,8 @@ async def _async_sync_covers(
 ) -> None:
     """After an app.db pull: cached covers the console has changed since (a homebrew that restyles icons, a game
     update) are fetched again, then every listed title's missing cover, _COVERS_PER_SESSION per FTP session so the
-    panel's FTP gets a turn in between. A failure leaves the rest for the next pull."""
+    panel's FTP gets a turn in between. A failure leaves the rest for the next pull. Then the covers' versions
+    (`_cover_versions`) are read again, so a changed cover gets a new URL."""
     host, ftp_port = entry_data["host"], int(entry_data["ftp_port"])
     try:
         await ftp_session.run(hass, entry_data, _refresh_cached_covers, host, ftp_port, console)
@@ -1175,11 +1249,12 @@ async def _async_sync_covers(
         missing = await hass.async_add_executor_job(_missing_covers, console, listed)
         for start in range(0, len(missing), _COVERS_PER_SESSION):
             if entry_data["klog_state_machine"].power_state in (POWER_REST, POWER_OFF):
-                return  # no FTP to a sleeping console; the next pull fetches the rest
+                break  # no FTP to a sleeping console; the next pull fetches the rest
             batch = missing[start:start + _COVERS_PER_SESSION]
             await ftp_session.run(hass, entry_data, _fetch_covers, host, ftp_port, console, batch)
     except Exception as err:  # noqa: BLE001 — the covers stay as they are until the next pull
         _LOGGER.debug("Cover sync failed for %s: %s", host, err)
+    entry_data["cover_versions"] = await hass.async_add_executor_job(_cover_versions, console)
 
 
 async def _db_refresh_task(
@@ -1380,7 +1455,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     klog_port      = entry.data.get(CONF_KLOG_PORT,      DEFAULT_KLOG_PORT)
 
     root          = _ensure_domain_root(hass)
-    state_machine = KlogStateMachine()
+    state_machine = KlogStateMachine(lambda tid: ps4_db.is_listed(root.get(entry.entry_id, {}).get("game_map", {}), tid))
 
     root[entry.entry_id] = {
         "host":               host,
@@ -1407,6 +1482,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             "ftp_reachable":       False,
         },
         "game_map": {},
+        # the cached covers' versions for their URLs (`_cover_versions`), read again after each cover sync
+        "cover_versions": await hass.async_add_executor_job(_cover_versions, entry.entry_id),
         "db_wake": asyncio.Event(),  # set when the console wakes (`_watch_wake`)
     }
 
