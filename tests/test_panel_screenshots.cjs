@@ -16,12 +16,12 @@ const sandbox = {
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../custom_components/ps4_goldhen/frontend/ps4-goldhen-panel.js'), 'utf8'), sandbox);
 
-const HOME = 'NPXS20001/NPXS20001/147/20261015_214637_00434169.jpg';
-const GAME_D = 'NPXS20001/CUSA90005/3e9/20261015_111203_00205776.jpg';
+const HOME = 'NPXS20001/NPXS20001/147/20261015_214637_00000011.jpg';
+const GAME_D = 'NPXS20001/CUSA90005/3e9/20261015_111203_00000012.jpg';
 const shots = [
-  {rel: HOME, name: '20261015_214637_00434169.jpg', game: 'Home screen', title_id: 'NPXS20001', size: 383363,
+  {rel: HOME, name: '20261015_214637_00000011.jpg', game: 'Home screen', title_id: 'NPXS20001', size: 383363,
    taken: '2026-10-15T21:46:37', trophy: false, in_ha: true, thumb: 'data:image/jpeg;base64,AAAA'},
-  {rel: GAME_D, name: '20261015_111203_00205776.jpg', game: '<b>Game D</b>', title_id: 'CUSA90005', size: 885853,
+  {rel: GAME_D, name: '20261015_111203_00000012.jpg', game: '<b>Game D</b>', title_id: 'CUSA90005', size: 885853,
    taken: '2026-10-15T11:12:03', trophy: true, in_ha: false, thumb: null},
 ];
 
@@ -35,7 +35,7 @@ function panel(settings) {
     callWS: async (msg) => {
       calls.push(msg);
       if (msg.type === 'ps4_goldhen/list_entries') {
-        return {entries: [{entry_id: 'console_a', title: 'PS4 GoldHEN (192.0.2.121)', name: 'PS4 PRO A', ps4_host: '192.0.2.121'},
+        return {entries: [{entry_id: 'console_a', title: 'PS4 GoldHEN (192.0.2.20)', name: 'PS4 PRO A', ps4_host: '192.0.2.20'},
                           {entry_id: 'old', title: 'PS4 GoldHEN (192.0.2.9)', ps4_host: '192.0.2.9'}]};
       }
       if (msg.type === 'ps4_goldhen/screenshots/get') return settings;
@@ -62,7 +62,7 @@ async function main() {
     await p._loadEntries();
     p._render();
     const html = p.shadowRoot.innerHTML;
-    assert.match(html, /<option value="console_a" selected>PS4 PRO A — 192\.0\.2\.121<\/option>/);
+    assert.match(html, /<option value="console_a" selected>PS4 PRO A — 192\.0\.2\.20<\/option>/);
     assert.match(html, /<option value="old" >PS4 GoldHEN \(192\.0\.2\.9\) — 192\.0\.2\.9<\/option>/);
     assert.match(html, /data-tab="screenshots">Screenshots</);
     console.log('PASS: picker shows console names; Screenshots tab exists');
@@ -163,7 +163,7 @@ async function main() {
     p._ssSettings = {...SETTINGS_ON};
     const plan = {total: 3, in_ha: 1, used_bytes: 383363, limit_bytes: 2 * 1073741824, room_bytes: 1000000, new: [
       {rel: GAME_D, title_id: 'CUSA90005', game: 'Game D', size: 885853, modified_utc: '2026-10-15T15:12:03Z'},
-      {rel: 'NPXS20001/CUSA90005/375/20261015_110310_00680394.jpg', title_id: 'CUSA90005', game: 'Game D', size: 1028262,
+      {rel: 'NPXS20001/CUSA90005/375/20261015_110310_00000013.jpg', title_id: 'CUSA90005', game: 'Game D', size: 1028262,
        modified_utc: '2026-10-15T15:03:10Z'},
     ]};
     p._ssDialog = {plan, kind: 'all', titleId: 'CUSA90005', count: 2};

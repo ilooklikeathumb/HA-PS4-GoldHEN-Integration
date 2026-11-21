@@ -861,11 +861,11 @@ class BrowseFolderTests(unittest.TestCase):
         LAYOUT.clear()
 
     def test_root_has_folders_for_the_logged_in_user(self):
-        e, *_ = make({"login_user_id": "1c99f420"}, GAMES)
+        e, *_ = make({"login_user_id": "1a2b3c10"}, GAMES)
         root = run(e.async_browse_media())
         self.assertEqual([c.media_content_id for c in root.children], ["recent", "all", "apps", "folders"])
         self.assertEqual(root.children[-1].title, "Folders")
-        self.assertEqual(LAYOUT_CALLS, [("192.0.2.1", 0x1C99F420)])
+        self.assertEqual(LAYOUT_CALLS, [("192.0.2.1", 0x1A2B3C10)])
 
     def test_folders_then_titles_outside_a_folder(self):
         e, *_ = make({}, GAMES)

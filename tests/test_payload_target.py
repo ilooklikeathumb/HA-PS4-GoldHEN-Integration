@@ -9,8 +9,8 @@ _spec = importlib.util.spec_from_file_location("ps4_payload_target", ROOT / "cus
 pt = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pt)
 
-CONSOLE_B = {"ps4_host": "192.0.2.189", "binloader_port": 9090}
-SECOND = {"ps4_host": "192.0.2.121", "binloader_port": 9021}
+CONSOLE_B = {"ps4_host": "192.0.2.30", "binloader_port": 9090}
+SECOND = {"ps4_host": "192.0.2.20", "binloader_port": 9021}
 
 
 def target(consoles, host=None):
@@ -19,11 +19,11 @@ def target(consoles, host=None):
 
 class PayloadTargetTests(unittest.TestCase):
     def test_named_console_wins_with_its_own_port(self):
-        self.assertEqual(target([CONSOLE_B, SECOND], "192.0.2.121"), ("192.0.2.121", 9021))
-        self.assertEqual(target([CONSOLE_B, SECOND], " 192.0.2.189 "), ("192.0.2.189", 9090))
+        self.assertEqual(target([CONSOLE_B, SECOND], "192.0.2.20"), ("192.0.2.20", 9021))
+        self.assertEqual(target([CONSOLE_B, SECOND], " 192.0.2.30 "), ("192.0.2.30", 9090))
 
     def test_single_console_needs_no_host(self):
-        self.assertEqual(target([SECOND]), ("192.0.2.121", 9021))
+        self.assertEqual(target([SECOND]), ("192.0.2.20", 9021))
         self.assertEqual(target([{"ps4_host": "192.0.2.5"}]), ("192.0.2.5", 9090))  # port default
 
     def test_several_consoles_and_no_host_is_an_error(self):

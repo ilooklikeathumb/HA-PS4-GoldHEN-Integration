@@ -53,7 +53,7 @@ def build_app_db(without: tuple[str, ...] = ()) -> bytes:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "app.db"
         conn = sqlite3.connect(path)
-        for user, rows in (("0503302569", USER_A), ("0503302571", USER_B)):
+        for user, rows in (("0439041025", USER_A), ("0439041027", USER_B)):
             conn.execute(f'CREATE TABLE "tbl_appbrowse_{user}" ({", ".join(COLS[i] for i in keep)})')
             for tid, name, visible, ui, cat, folder, last, can_remove in rows:
                 full = (tid, f"UP0000-{tid}_00", name, visible, f"https://cdn.example/{tid}.png", ui, cat, folder, last,
@@ -173,7 +173,7 @@ class TitleListTests(unittest.TestCase):
 
 FOLDER_COLS = ("titleId", "titleName", "visible", "uiCategory", "category", "canRemove", "folderType", "parentFolderId",
                "positionInFolder", "folderInfo", "lastAccessIndex")
-USER_A_ID, USER_B_ID = 0x1DFFC9A9, 0x1DFFC9AB  # klog's OnLogin hex; the tables carry them in decimal
+USER_A_ID, USER_B_ID = 0x1A2B3C01, 0x1A2B3C03  # klog's OnLogin hex; the tables carry them in decimal
 
 
 def folder(fid, name, index, cursor=None):
@@ -360,8 +360,8 @@ class TitleInfoTests(unittest.TestCase):
 
 class CachePathTests(unittest.TestCase):
     def test_one_cache_per_console(self):
-        self.assertEqual(str(db._cache_path("192.0.2.189")), "/config/ps4/db/192.0.2.189/app.db")
-        self.assertNotEqual(db._cache_path("192.0.2.189"), db._cache_path("192.0.2.121"))
+        self.assertEqual(str(db._cache_path("192.0.2.30")), "/config/ps4/db/192.0.2.30/app.db")
+        self.assertNotEqual(db._cache_path("192.0.2.30"), db._cache_path("192.0.2.20"))
 
     def test_cache_round_trip_per_host(self):
         with tempfile.TemporaryDirectory() as tmp:

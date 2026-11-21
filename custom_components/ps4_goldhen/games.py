@@ -59,7 +59,15 @@ async def async_list(hass: HomeAssistant, entry_id: str) -> dict[str, Any]:
             "title_id": tid, "name": name, "kind": _kind(game_map, tid), "cover": _cover(data, tid),
             "play": {"seconds": p["seconds"], "sessions": p["sessions"], "last": p["last"]} if p else None,
         })
-    return {"titles": titles}
+    return {"titles": titles, "folders": await _async_folders(hass, data)}
+
+
+async def _async_folders(hass: HomeAssistant, data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The home-screen folders of the logged-in user (the grid's folder chips), from the cached app.db; [] when there
+    is no cached app.db or the user has no folders. Titles outside every folder are the panel's Unsorted."""
+    user = (data["coordinator"].data or {}).get("login_user_id")
+    layout = await hass.async_add_executor_job(db.folder_layout, data["host"], int(user, 16) if user else None)
+    return [{"id": f["id"], "name": f["name"], "titles": f["titles"]} for f in (layout or {}).get("folders", [])]
 
 
 def _saves(listing: dict[str, Any], tid: str) -> list[dict[str, Any]]:

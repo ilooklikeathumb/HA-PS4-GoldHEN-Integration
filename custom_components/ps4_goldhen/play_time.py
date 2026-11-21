@@ -6,9 +6,10 @@ it, a different game or 30 min away ends it. Time while HA was down isn't counte
 Kept in .storage/ps4_goldhen.play_time.<entry> (no recorder or history queries):
   games    {title_id: {name, seconds, sessions, first, last}}  lifetime, per game
   days     {local date: {title_id: seconds}}                    the last 400 days
-  sessions [{title_id, name, start, end, seconds}]               the last 1000, oldest first
+  sessions [{title_id, name, start, end, seconds, days}]         the last 1000, oldest first; days = {local date:
+                                                                 seconds}, so a deleted session comes off each day
   open     the session in progress (or paused < 30 min), else None
-Device page: Play time today (feeds HA's long-term statistics) + Current session. Panel tab: ps4_goldhen/play_time;
+Device page: Play time today (feeds HA's long-term statistics) + Current session. Panel tab: ps4_goldhen/play_time (+ /delete_session);
 the Content tab's game page reads `title_summary` (games.py).
 """
 from __future__ import annotations
@@ -57,6 +58,11 @@ def _iso(value: datetime) -> str:
 
 def _dt(value: str) -> datetime:
     return dt_util.parse_datetime(value)  # type: ignore[return-value]
+
+
+def _panel(session: dict[str, Any]) -> dict[str, Any]:
+    """A closed session as the panel lists it (its per-day split stays in the store)."""
+    return {**{k: v for k, v in session.items() if k != "days"}, "open": False, "playing": False}
 
 
 class PlayTimeBook:
@@ -125,6 +131,29 @@ class PlayTimeBook:
             return False
         return self._close()
 
+    def delete_session(self, title_id: str, start: str) -> str:
+        """Take one session off the books (the panel's delete): its time comes off the game's total and each day it
+        counted on. The session is found by game + start time. Returns "deleted", "playing" (the game on screen now:
+        its session is still counting) or "unknown"."""
+        o = self.open
+        if o is not None and o["title_id"] == title_id and o["start"] == start:
+            if self.active == title_id:
+                return "playing"
+            self.open = None
+            self._subtract(o)
+            self._fix_last(title_id)
+            return "deleted"
+        for i, s in enumerate(self.sessions):
+            if s["title_id"] == title_id and s["start"] == start:
+                del self.sessions[i]
+                game = self.games.get(title_id)
+                if game is not None:
+                    game["sessions"] = max(0, game["sessions"] - 1)
+                self._subtract(s)
+                self._fix_last(title_id)
+                return "deleted"
+        return "unknown"
+
     def prune(self, now: datetime) -> None:
         oldest = (self.local_day(now) - timedelta(days=DAYS_KEPT - 1)).isoformat()
         for day in [d for d in self.days if d < oldest]:
@@ -162,7 +191,7 @@ class PlayTimeBook:
                 continue
             games.append({"title_id": tid, **g, "sessions": sessions, "week": total(since(7), tid)})
         games.sort(key=lambda g: g["last"], reverse=True)
-        recent = [dict(s, open=False, playing=False) for s in reversed(self.sessions[-PANEL_SESSIONS:])]
+        recent = [_panel(s) for s in reversed(self.sessions[-PANEL_SESSIONS:])]
         if o and o["seconds"] > 0:
             recent.insert(0, {"title_id": o["title_id"], "name": o.get("name"), "start": o["start"],
                               "end": o["last"], "seconds": o["seconds"], "open": True,
@@ -184,7 +213,7 @@ class PlayTimeBook:
         per_day = [{"day": day, "seconds": self.days.get(day, {}).get(title_id, 0.0)} for day in days]
         g = self.games.get(title_id) or {}
         o = self.open if self.open and self.open["title_id"] == title_id and self.open["seconds"] > 0 else None
-        recent = [dict(s, open=False, playing=False) for s in reversed(self.sessions) if s["title_id"] == title_id]
+        recent = [_panel(s) for s in reversed(self.sessions) if s["title_id"] == title_id]
         if o:
             recent.insert(0, {"title_id": title_id, "name": o.get("name"), "start": o["start"], "end": o["last"],
                               "seconds": o["seconds"], "open": True, "playing": self.active == title_id})
@@ -205,9 +234,65 @@ class PlayTimeBook:
             local = self._to_local(start)
             midnight = datetime.combine(local.date() + timedelta(days=1), time(0), tzinfo=local.tzinfo)
             part_end = min(end, midnight)
-            per_game = self.days.setdefault(local.date().isoformat(), {})
-            per_game[title_id] = round(per_game.get(title_id, 0.0) + (part_end - start).total_seconds(), 1)
+            day, secs = local.date().isoformat(), (part_end - start).total_seconds()
+            per_game = self.days.setdefault(day, {})
+            per_game[title_id] = round(per_game.get(title_id, 0.0) + secs, 1)
+            if self.open is not None and self.open["title_id"] == title_id:
+                o_days = self.open.setdefault("days", {})
+                o_days[day] = round(o_days.get(day, 0.0) + secs, 1)
             start = part_end
+
+    def _session_days(self, s: dict[str, Any]) -> dict[str, float]:
+        """Where a session's seconds were counted, per local day. Sessions record it; any part they don't (kept
+        before days were recorded) is spread over the local days by how much of [start, end] fell on each."""
+        days = {day: secs for day, secs in (s.get("days") or {}).items() if secs > 0}
+        rest = s["seconds"] - sum(days.values())
+        if rest <= 0.05:
+            return days
+        start, end = _dt(s["start"]), _dt(s["end"])
+        spans: dict[str, float] = {}
+        while start < end:
+            local = self._to_local(start)
+            midnight = datetime.combine(local.date() + timedelta(days=1), time(0), tzinfo=local.tzinfo)
+            part_end = min(end, midnight)
+            spans[local.date().isoformat()] = (part_end - start).total_seconds()
+            start = part_end
+        wall = sum(spans.values())
+        if not wall:
+            spans, wall = {self._to_local(_dt(s["start"])).date().isoformat(): 1.0}, 1.0
+        for day, span in spans.items():
+            days[day] = days.get(day, 0.0) + rest * span / wall
+        return days
+
+    def _subtract(self, s: dict[str, Any]) -> None:
+        tid = s["title_id"]
+        for day, secs in self._session_days(s).items():
+            per_game = self.days.get(day)
+            if not per_game or tid not in per_game:
+                continue
+            left = round(per_game[tid] - secs, 1)
+            if left > 0:
+                per_game[tid] = left
+            else:
+                del per_game[tid]
+                if not per_game:
+                    del self.days[day]
+        game = self.games.get(tid)
+        if game is not None:
+            game["seconds"] = max(0.0, round(game["seconds"] - s["seconds"], 1))
+
+    def _fix_last(self, title_id: str) -> None:
+        """Last played = the game's newest session left; a game with no time and no session left is dropped."""
+        game = self.games.get(title_id)
+        if game is None:
+            return
+        ends = [s["end"] for s in self.sessions if s["title_id"] == title_id]
+        if self.open is not None and self.open["title_id"] == title_id:
+            ends.append(self.open["last"])
+        if ends:
+            game["last"] = max(ends, key=_dt)
+        elif game["seconds"] <= 0 and game["sessions"] <= 0:
+            del self.games[title_id]
 
     def _close(self) -> bool:
         o, self.open = self.open, None
@@ -218,7 +303,7 @@ class PlayTimeBook:
         if o["seconds"] <= 0:
             return False
         self.sessions.append({"title_id": o["title_id"], "name": o.get("name"), "start": o["start"],
-                              "end": o["last"], "seconds": o["seconds"]})
+                              "end": o["last"], "seconds": o["seconds"], "days": o.get("days") or {}})
         del self.sessions[:-SESSIONS_KEPT]
         self.games[o["title_id"]]["sessions"] += 1
         return True
@@ -331,8 +416,33 @@ async def _ws_play_time(hass: HomeAssistant, connection: websocket_api.ActiveCon
     connection.send_result(msg["id"], rt.book.summary(now))
 
 
+@websocket_api.websocket_command({
+    vol.Required("type"): "ps4_goldhen/play_time/delete_session", vol.Required("entry_id"): str,
+    vol.Required("title_id"): str, vol.Required("start"): str,
+})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def _ws_delete_session(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
+    rt = runtime(hass, msg["entry_id"])
+    if rt is None:
+        connection.send_error(msg["id"], "play_time_error", "Unknown PS4")
+        return
+    now = dt_util.utcnow()
+    rt.book.accrue(now)
+    result = rt.book.delete_session(msg["title_id"], msg["start"])
+    if result == "playing":
+        connection.send_error(msg["id"], "play_time_error", "That game is on screen now: its session is still counting")
+        return
+    if result == "unknown":
+        connection.send_error(msg["id"], "play_time_error", "That session isn't in HA's play time any more")
+        return
+    _changed(hass, rt, soon=True)
+    connection.send_result(msg["id"], rt.book.summary(now))
+
+
 def _register_once(hass: HomeAssistant) -> None:
     flag = f"{DOMAIN}_play_time_registered"
     if not hass.data.get(flag):
         websocket_api.async_register_command(hass, _ws_play_time)
+        websocket_api.async_register_command(hass, _ws_delete_session)
         hass.data[flag] = True

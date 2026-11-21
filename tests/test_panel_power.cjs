@@ -20,8 +20,8 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../custom_components/ps4_g
 const MP = 'media_player.ps4_pro_a';
 const TURN_ON = 128, TURN_OFF = 256;
 const ENTRIES = [
-  {entry_id: 'console_a', title: 'PS4 GoldHEN (192.0.2.121)', name: 'PS4 PRO A', ps4_host: '192.0.2.121', media_player: MP},
-  {entry_id: 'console_b', title: 'PS4 GoldHEN (192.0.2.189)', name: 'PS4 PRO B', ps4_host: '192.0.2.189', media_player: null},
+  {entry_id: 'console_a', title: 'PS4 GoldHEN (192.0.2.20)', name: 'PS4 PRO A', ps4_host: '192.0.2.20', media_player: MP},
+  {entry_id: 'console_b', title: 'PS4 GoldHEN (192.0.2.30)', name: 'PS4 PRO B', ps4_host: '192.0.2.30', media_player: null},
 ];
 
 function mp(state, power, extra = {}) {

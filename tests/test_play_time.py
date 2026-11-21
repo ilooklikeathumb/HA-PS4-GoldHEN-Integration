@@ -182,7 +182,8 @@ class BookTests(unittest.TestCase):
         self.assertTrue(b.expire(T0 + mins(41)))
         self.assertIsNone(b.open)
         self.assertEqual(b.sessions, [{"title_id": GAME_D, "name": "Game D", "start": T0.isoformat(),
-                                       "end": (T0 + mins(10)).isoformat(), "seconds": 600}])
+                                       "end": (T0 + mins(10)).isoformat(), "seconds": 600,
+                                       "days": {"2026-10-16": 600}}])
         self.assertEqual(b.games[GAME_D]["sessions"], 1)
 
     def test_coming_back_late_without_a_tick_still_splits(self):  # expire runs on the tick; start checks too
@@ -216,6 +217,68 @@ class BookTests(unittest.TestCase):
         self.assertEqual(b.days, {"2026-10-16": {GAME_D: 600}, "2026-10-17": {GAME_D: 600}})
         self.assertEqual(b.today_seconds(start + mins(20)), 600)
         self.assertEqual(b.games[GAME_D]["seconds"], 1200)
+
+    def test_delete_a_session(self):  # the panel's delete: off the game's total, its days and its session count
+        b = book()
+        b.start(GAME_D, "Game D", T0)
+        b.accrue(T0 + mins(10))
+        b.start(GAME_E, "Game E", T0 + mins(10))
+        b.accrue(T0 + mins(15))
+        b.start(GAME_D, "Game D", T0 + mins(15))
+        b.accrue(T0 + mins(20))
+        b.stop(T0 + mins(20))
+        b.expire(T0 + mins(60))
+        self.assertEqual(len(b.sessions), 3)
+        self.assertEqual(b.delete_session(GAME_D, T0.isoformat()), "deleted")
+        self.assertEqual([s["start"] for s in b.sessions], [(T0 + mins(10)).isoformat(), (T0 + mins(15)).isoformat()])
+        self.assertEqual((b.games[GAME_D]["seconds"], b.games[GAME_D]["sessions"]), (300, 1))
+        self.assertEqual(b.days, {"2026-10-16": {GAME_D: 300, GAME_E: 300}})
+        self.assertEqual(b.games[GAME_D]["last"], (T0 + mins(20)).isoformat())
+        self.assertEqual(b.delete_session(GAME_D, T0.isoformat()), "unknown", "already gone")
+        self.assertEqual(b.delete_session(GAME_E, (T0 + mins(10)).isoformat()), "deleted")
+        self.assertNotIn(GAME_E, b.games, "no time and no session left: off the Games list")
+        self.assertEqual(b.days, {"2026-10-16": {GAME_D: 300}})
+        self.assertEqual(b.summary(T0 + mins(60))["total"], 300)
+
+    def test_delete_a_session_across_midnight(self):
+        b = book()
+        start = datetime(2026, 10, 17, 6, 50, tzinfo=timezone.utc)  # 23:50 local
+        b.start(GAME_D, "Game D", start)
+        b.accrue(start + mins(10))
+        b.accrue(start + mins(20))
+        b.stop(start + mins(20))
+        b.expire(start + mins(60))
+        self.assertEqual(b.sessions[0]["days"], {"2026-10-16": 600, "2026-10-17": 600})
+        self.assertEqual(b.delete_session(GAME_D, start.isoformat()), "deleted")
+        self.assertEqual(b.days, {})
+
+    def test_delete_an_old_session_without_days(self):  # kept before sessions recorded days: spread by the clock
+        start = datetime(2026, 10, 17, 6, 0, tzinfo=timezone.utc)  # 23:00 local, ends 01:00 local
+        b = book({"games": {GAME_D: {"name": "Game D", "seconds": 5000, "sessions": 2, "first": "x",
+                                     "last": "2026-10-17T08:00:00+00:00"}},
+                  "days": {"2026-10-16": {GAME_D: 3000}, "2026-10-17": {GAME_D: 2000}},
+                  "sessions": [{"title_id": GAME_D, "name": "Game D", "start": "2026-10-10T06:00:00+00:00",
+                                "end": "2026-10-10T07:00:00+00:00", "seconds": 1400},
+                               {"title_id": GAME_D, "name": "Game D", "start": start.isoformat(),
+                                "end": (start + timedelta(hours=2)).isoformat(), "seconds": 3600}]})
+        self.assertEqual(b.delete_session(GAME_D, start.isoformat()), "deleted")
+        self.assertEqual(b.days, {"2026-10-16": {GAME_D: 1200}, "2026-10-17": {GAME_D: 200}})
+        self.assertEqual((b.games[GAME_D]["seconds"], b.games[GAME_D]["sessions"]), (1400, 1))
+        self.assertEqual(b.games[GAME_D]["last"], "2026-10-10T07:00:00+00:00")
+
+    def test_delete_the_open_session_unless_on_screen(self):
+        b = book()
+        b.start(GAME_D, "Game D", T0)
+        b.accrue(T0 + mins(5))
+        self.assertEqual(b.delete_session(GAME_D, T0.isoformat()), "playing", "still counting")
+        self.assertEqual(b.session_seconds(), 300)
+        b.stop(T0 + mins(5))  # paused: the session is open < 30 min, nothing counting
+        self.assertEqual(b.delete_session(GAME_D, T0.isoformat()), "deleted")
+        self.assertIsNone(b.open)
+        self.assertEqual((b.today_seconds(T0), b.days), (0, {}))
+        self.assertNotIn(GAME_D, b.games)
+        b.start(GAME_D, "Game D", T0 + mins(10))  # back within 30 min: a new session
+        self.assertEqual(b.open["start"], (T0 + mins(10)).isoformat())
 
     def test_a_clock_jump_counts_at_most_10_min(self):
         b = book()
@@ -347,7 +410,7 @@ class Hass:
 
 class Entry:
     entry_id = "E1"
-    data = {"ps4_host": "192.0.2.121"}
+    data = {"ps4_host": "192.0.2.20"}
 
     def __init__(self):
         self.unloads = []
@@ -462,6 +525,30 @@ class GlueTests(unittest.TestCase):
         self.assertEqual(conn.results[0]["sessions"][0]["playing"], True)
         run(pt._ws_play_time(self.hass, conn, {"id": 2, "entry_id": "nope"}))
         self.assertEqual(conn.errors, [("play_time_error", "Unknown PS4")])
+
+    def test_ws_delete_session(self):
+        self.started(GAME_D, T0)
+        self.left(GAME_D, T0 + mins(5))
+        self.tick(T0 + mins(40))  # closed
+        self.started(GAME_E, T0 + mins(41))
+        NOW[0] = T0 + mins(44)
+        conn = Connection()
+        run(pt._ws_delete_session(self.hass, conn, {"id": 1, "entry_id": "E1", "title_id": GAME_E,
+                                                     "start": (T0 + mins(41)).isoformat()}))
+        self.assertEqual(conn.errors, [("play_time_error", "That game is on screen now: its session is still counting")])
+        run(pt._ws_delete_session(self.hass, conn, {"id": 2, "entry_id": "E1", "title_id": GAME_D,
+                                                     "start": T0.isoformat()}))
+        self.assertEqual(conn.results[0]["today"], 180, "Game D's 5 min off; Game E's 3 min counted up to now")
+        self.assertEqual([x["title_id"] for x in conn.results[0]["sessions"]], [GAME_E])
+        self.assertNotIn("days", conn.results[0]["sessions"][0])
+        self.assertEqual(Store.delayed["ps4_goldhen.play_time.E1"][1], 1, "saved soon")
+        run(pt._ws_delete_session(self.hass, conn, {"id": 3, "entry_id": "E1", "title_id": GAME_D,
+                                                     "start": T0.isoformat()}))
+        run(pt._ws_delete_session(self.hass, conn, {"id": 4, "entry_id": "nope", "title_id": GAME_D,
+                                                     "start": T0.isoformat()}))
+        self.assertEqual(conn.errors[1:], [("play_time_error", "That session isn't in HA's play time any more"),
+                                           ("play_time_error", "Unknown PS4")])
+        self.assertEqual(pt._ws_delete_session.schema["type"], "ps4_goldhen/play_time/delete_session")
 
     def test_ws_registered_once(self):
         n = len(COMMANDS)

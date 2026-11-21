@@ -168,9 +168,9 @@ for _name, _old in _SAVED.items():
     else:
         sys.modules[_name] = _old
 
-HOME = "NPXS20001/NPXS20001/147/20261015_214637_00434169.jpg"
-GAME_D_LATE = "NPXS20001/CUSA90005/3e9/20261015_111203_00205776.jpg"
-GAME_D_EARLY = "NPXS20001/CUSA90005/375/20261015_110310_00680394.jpg"
+HOME = "NPXS20001/NPXS20001/147/20261015_214637_00000011.jpg"
+GAME_D_LATE = "NPXS20001/CUSA90005/3e9/20261015_111203_00000012.jpg"
+GAME_D_EARLY = "NPXS20001/CUSA90005/375/20261015_110310_00000013.jpg"
 
 
 class Hass:
@@ -255,7 +255,7 @@ class Base(unittest.IsolatedAsyncioTestCase):
         entry = Entry(entry_id)
         coordinator = Coordinator()
         self.hass.data.setdefault(const.DOMAIN, {})[entry_id] = {
-            "host": "192.0.2.121", "ftp_port": 2121, "coordinator": coordinator,
+            "host": "192.0.2.20", "ftp_port": 2121, "coordinator": coordinator,
             "game_map": {"CUSA90005": {"name": "GAME D"}},
         }
         await ss.async_setup(self.hass, entry, coordinator)
@@ -418,7 +418,7 @@ class Import(Base):
     async def test_import_latest_copies_once_into_the_game_folder(self):
         await self.turn_on()
         await ss.async_import_latest(self.hass, self.entry)
-        self.assertEqual(self.copies(), ["Home screen/20261015_214637_00434169.jpg"])
+        self.assertEqual(self.copies(), ["Home screen/20261015_214637_00000011.jpg"])
         rt = self.rt()
         self.assertEqual(rt.settings["last_sync"]["state"], ss.STATUS_SYNCED)
         self.assertEqual(rt.settings["last_sync"]["copied"], 1)
@@ -440,7 +440,7 @@ class Import(Base):
         await self.turn_on()
         result = await ss.async_import_one(self.hass, "console_a", GAME_D_EARLY)
         self.assertTrue(result["in_ha"])
-        self.assertEqual(self.copies(), ["GAME D/20261015_110310_00680394.jpg"])
+        self.assertEqual(self.copies(), ["GAME D/20261015_110310_00000013.jpg"])
         with self.assertRaises(HomeAssistantError):
             await ss.async_import_one(self.hass, "console_a", "../../etc/passwd.jpg")
         with self.assertRaises(HomeAssistantError):
@@ -499,7 +499,7 @@ class Viewer(Base):
         before = len(self.ftp_sessions)
         resp = await self.view(GAME_D_EARLY)
         self.assertEqual(resp.status, 200)
-        self.assertTrue(str(resp.args[0]).endswith("20261015_110310_00680394.jpg"))
+        self.assertTrue(str(resp.args[0]).endswith("20261015_110310_00000013.jpg"))
         self.assertEqual(len(self.ftp_sessions), before, "no FTP for a copy HA has")
 
     async def test_asleep_off_admin_and_size_cap(self):
@@ -552,8 +552,8 @@ class Sync(Base):
     async def test_game_newest_selected(self):
         await self.turn_on()
         self.assertEqual(await self.run_sync(kind="game", title_id="CUSA90005"), 2)
-        self.assertEqual(self.copies(), ["GAME D/20261015_110310_00680394.jpg",
-                                         "GAME D/20261015_111203_00205776.jpg"])
+        self.assertEqual(self.copies(), ["GAME D/20261015_110310_00000013.jpg",
+                                         "GAME D/20261015_111203_00000012.jpg"])
         self.assertEqual(await self.run_sync(kind="newest", count=5), 1, "newest N counts only new shots")
         self.assertEqual(len(self.copies()), 3)
         self.assertEqual(await self.run_sync(kind="selected", rels=[HOME, "../x.jpg"]), 0, "already in HA")
@@ -592,7 +592,7 @@ class Sync(Base):
         self.assertIn("dropped", last["error"])
         self.assertFalse(self.rt().op_lock.locked())
         self.assertFalse(self.rt().syncing)
-        self.assertEqual(self.copies(), ["Home screen/20261015_214637_00434169.jpg"], "no half file left behind")
+        self.assertEqual(self.copies(), ["Home screen/20261015_214637_00000011.jpg"], "no half file left behind")
 
     async def test_busy_while_a_sync_runs(self):
         await self.turn_on()
@@ -632,7 +632,7 @@ class Delete(Base):
     async def test_ha_copy_only_keeps_the_ps4_original(self):
         result = await ss.async_delete(self.hass, "console_a", [GAME_D_EARLY, HOME], ha=True, ps4=False)
         self.assertEqual(result, {"ha_deleted": 2, "ps4_deleted": 0})
-        self.assertEqual(self.copies(), ["GAME D/20261015_111203_00205776.jpg"])
+        self.assertEqual(self.copies(), ["GAME D/20261015_111203_00000012.jpg"])
         self.assertEqual(len(self.on_ps4()), 3)
         self.assertEqual(self.rt().usage["count"], 1)
         page = await ss.async_list(self.hass, "console_a", 0, 24)
@@ -651,7 +651,7 @@ class Delete(Base):
         result = await ss.async_delete(self.hass, "console_a", [HOME], ha=True, ps4=True)
         self.assertEqual(result, {"ha_deleted": 1, "ps4_deleted": 1})
         self.assertEqual(self.rt().settings["latest"]["rel"], GAME_D_LATE)
-        self.assertNotIn("Home screen/20261015_214637_00434169.jpg", self.copies())
+        self.assertNotIn("Home screen/20261015_214637_00000011.jpg", self.copies())
 
     async def test_refusals(self):
         with self.assertRaises(HomeAssistantError):
@@ -824,7 +824,7 @@ class Asleep(Base):
             self.assertIn("rest mode or off: turn it on first", str(ctx.exception))
         self.assertEqual(len(self.ftp_sessions), before, "no FTP to a sleeping console")
         self.assertFalse(self.rt().op_lock.locked())
-        self.assertEqual(self.copies(), ["Home screen/20261015_214637_00434169.jpg"], "a refused delete deletes nothing")
+        self.assertEqual(self.copies(), ["Home screen/20261015_214637_00000011.jpg"], "a refused delete deletes nothing")
         done = await ss.async_delete(self.hass, "console_a", [HOME], ha=True, ps4=False)
         self.assertEqual(done, {"ha_deleted": 1, "ps4_deleted": 0}, "HA's copies can go while it sleeps")
         self.assertEqual(self.copies(), [])

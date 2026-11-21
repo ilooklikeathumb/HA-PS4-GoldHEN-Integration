@@ -25,8 +25,8 @@ async function main() {
   p._hass = {
     callWS: async (msg) => (msg.type === 'ps4_goldhen/list_entries'
       ? {entries: [
-        {entry_id: 'a', name: 'Console <A>', ps4_host: '192.0.2.189', binloader_port: 9090, firmware: '11.00'},
-        {entry_id: 'b', name: 'Console B', ps4_host: '192.0.2.121', binloader_port: 9021, firmware: null}]}
+        {entry_id: 'a', name: 'Console <A>', ps4_host: '192.0.2.30', binloader_port: 9090, firmware: '11.00'},
+        {entry_id: 'b', name: 'Console B', ps4_host: '192.0.2.20', binloader_port: 9021, firmware: null}]}
       : {payloads: [], payload_dir: '/config/ps4/payloads'}),
     callService: async (domain, service, data) => { sent.push({domain, service, data}); },
   };
@@ -76,7 +76,7 @@ async function main() {
   assert.equal(sent.length, 1);
   assert.equal(sent[0].service, 'send_payload');
   assert.equal(sent[0].data.payload_file, 'ftp.bin');
-  assert.equal(sent[0].data.ps4_host, '192.0.2.189');
+  assert.equal(sent[0].data.ps4_host, '192.0.2.30');
   assert.equal(sent[0].data.binloader_port, undefined, 'HA takes the port from the console\'s entry');
 
   // switching tab or console drops an open dialog
@@ -89,7 +89,7 @@ async function main() {
   p._selectEntry('a');
   p._selectEntry('b');
   p._askSendPayload('ftp.bin');
-  assert.equal(p._plConfirm.target.host, '192.0.2.121');
+  assert.equal(p._plConfirm.target.host, '192.0.2.20');
   p._plConfirm = null;
 
   // payload names, the folder and the status line are escaped

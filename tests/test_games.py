@@ -116,9 +116,9 @@ class Player:
 
 
 class Hass:
-    def __init__(self, player=True, user="1DFFC9A9"):
+    def __init__(self, player=True, user="1A2B3C01"):
         self.data = {games.DOMAIN: {"console_a": {
-            "host": "192.0.2.121", "game_map": GAME_MAP,
+            "host": "192.0.2.20", "game_map": GAME_MAP,
             "coordinator": types.SimpleNamespace(data={"login_user_id": user} if user else {}),
             **({"media_player_entity": Player()} if player else {}),
         }}}
@@ -146,9 +146,13 @@ class GamesTests(unittest.IsolatedAsyncioTestCase):
         self.info_calls = []
         self._orig = games.db.title_info
         games.db.title_info = lambda host, tid, user: self.info_calls.append((host, tid, user)) or {"version": "1.02"}
+        self.layout_calls, self.layout = [], None
+        self._orig_layout = games.db.folder_layout
+        games.db.folder_layout = lambda host, user: self.layout_calls.append((host, user)) or self.layout
 
     def tearDown(self):
         games.db.title_info = self._orig
+        games.db.folder_layout = self._orig_layout
 
     async def test_list_titles_play_and_covers(self):
         out = await games.async_list(Hass(), "console_a")
@@ -163,13 +167,29 @@ class GamesTests(unittest.IsolatedAsyncioTestCase):
         no_player = await games.async_list(Hass(player=False), "console_a")
         self.assertIsNone(no_player["titles"][0]["cover"])  # before the media player is added
 
+    async def test_list_folders_for_the_chips(self):
+        self.layout = {"folders": [{"id": "F1", "name": "Racing", "cover": "CUSA90003", "titles": ["CUSA90003"]},
+                                   {"id": "F2", "name": "Tools", "cover": "APOL00004", "titles": ["APOL00004"]}],
+                       "loose": ["CUSA90001"]}
+        hass = Hass()
+        out = await games.async_list(hass, "console_a")
+        self.assertEqual(out["folders"], [{"id": "F1", "name": "Racing", "titles": ["CUSA90003"]},
+                                          {"id": "F2", "name": "Tools", "titles": ["APOL00004"]}])
+        self.assertEqual(self.layout_calls, [("192.0.2.20", 0x1A2B3C01)], "the logged-in user's folders")
+        self.assertEqual(hass.jobs[-1][0], games.db.folder_layout, "app.db read off the event loop")
+        self.layout = None  # no cached app.db yet
+        self.assertEqual((await games.async_list(Hass(user=None), "console_a"))["folders"], [])
+        self.assertEqual(self.layout_calls[-1], ("192.0.2.20", None))
+        self.layout = {"folders": [], "loose": ["CUSA90001"]}  # a user without folders
+        self.assertEqual((await games.async_list(Hass(), "console_a"))["folders"], [])
+
     async def test_detail(self):
         SUSPENDED["value"] = "CUSA90001"
         hass = Hass()
         d = await games.async_detail(hass, "console_a", " cusa90003 ")
         self.assertEqual((d["title_id"], d["name"], d["kind"], d["runs_as_game"]), ("CUSA90003", "Game C", "game", True))
-        self.assertEqual(self.info_calls, [("192.0.2.121", "CUSA90003", 0x1DFFC9A9)], "the logged-in user's folders")
-        self.assertEqual(hass.jobs[0][1], ("192.0.2.121", "CUSA90003", 0x1DFFC9A9), "app.db read off the event loop")
+        self.assertEqual(self.info_calls, [("192.0.2.20", "CUSA90003", 0x1A2B3C01)], "the logged-in user's folders")
+        self.assertEqual(hass.jobs[0][1], ("192.0.2.20", "CUSA90003", 0x1A2B3C01), "app.db read off the event loop")
         self.assertEqual(d["info"], {"version": "1.02"})
         self.assertEqual(d["play"]["seconds"], 7200.0)
         self.assertEqual(d["saves"], [{"uid": "1eb3d8e9", "user": "Player", "last_saved": "2026-10-20T21:00:00Z", "bytes": 300,
@@ -198,7 +218,7 @@ class GamesTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(d["saves"])
         self.assertEqual(d["saves_settings"]["mode"], "off")
         self.assertIsNone(d["suspended"])
-        self.assertEqual(self.info_calls[-1], ("192.0.2.121", "CUSA90001", None))
+        self.assertEqual(self.info_calls[-1], ("192.0.2.20", "CUSA90001", None))
         for tid in ("NPXS20102", "NPXS20111", "CUSA00000"):  # built in (the Browser too); not on this console
             with self.subTest(tid=tid), self.assertRaises(HomeAssistantError):
                 await games.async_detail(Hass(), "console_a", tid)

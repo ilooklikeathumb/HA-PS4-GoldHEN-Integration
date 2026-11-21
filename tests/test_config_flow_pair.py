@@ -440,8 +440,8 @@ class DhcpFollowTests(unittest.TestCase):
 
     def setUp(self):
         REGISTRY.devices.clear()
-        self.console_b = DhcpEntry("B", "192.0.2.189", CONSOLE_B_MAC)
-        self.console_a = DhcpEntry("O", "192.0.2.121", CONSOLE_A_MAC)
+        self.console_b = DhcpEntry("B", "192.0.2.30", CONSOLE_B_MAC)
+        self.console_a = DhcpEntry("O", "192.0.2.20", CONSOLE_A_MAC)
 
     def dhcp(self, ip, mac, entries=None):
         config_entries = ConfigEntries()
@@ -462,7 +462,7 @@ class DhcpFollowTests(unittest.TestCase):
 
     def test_same_ip_is_a_quiet_abort(self):
         # what every HA start sends: no update, no reload
-        self.assertEqual(self.dhcp("192.0.2.121", CONSOLE_A_MAC), ({"type": "abort", "reason": "already_configured"}, []))
+        self.assertEqual(self.dhcp("192.0.2.20", CONSOLE_A_MAC), ({"type": "abort", "reason": "already_configured"}, []))
 
     def test_unknown_mac(self):
         result, updates = self.dhcp("192.0.2.150", "aa:bb:cc:dd:ee:ff")
@@ -479,13 +479,13 @@ class DhcpFollowTests(unittest.TestCase):
         self.assertEqual((result["reason"], updates), ("already_configured", []))
 
     def test_renamed_title_and_custom_unique_id_kept(self):
-        renamed = DhcpEntry("B", "192.0.2.189", CONSOLE_B_MAC, title="Console B PS4", unique_id="something-else")
+        renamed = DhcpEntry("B", "192.0.2.30", CONSOLE_B_MAC, title="Console B PS4", unique_id="something-else")
         result, updates = self.dhcp("192.0.2.150", CONSOLE_B_MAC, [renamed, self.console_a])
         self.assertEqual(result["reason"], "ip_updated")
         self.assertEqual(updates, [{"data": {"ps4_host": "192.0.2.150", "binloader_port": 9090, "ftp_port": 2121}}])
 
     def test_ip_held_by_the_other_console(self):
-        result, updates = self.dhcp("192.0.2.121", CONSOLE_B_MAC)
+        result, updates = self.dhcp("192.0.2.20", CONSOLE_B_MAC)
         self.assertEqual((result["reason"], updates), ("already_configured", []))
 
     def test_wake_key_and_pairing_survive(self):

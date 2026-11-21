@@ -274,7 +274,7 @@ class Base(unittest.IsolatedAsyncioTestCase):
         entry = Entry(entry_id)
         coordinator = Coordinator()
         self.hass.data.setdefault(const.DOMAIN, {})[entry_id] = {
-            "host": "192.0.2.121", "ftp_port": 2121, "coordinator": coordinator,
+            "host": "192.0.2.20", "ftp_port": 2121, "coordinator": coordinator,
             "game_map": {GAME_C: {"name": "Game C"}},
         }
         gs.async_setup(self.hass, entry, coordinator)

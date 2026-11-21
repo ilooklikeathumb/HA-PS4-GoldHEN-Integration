@@ -62,10 +62,10 @@ data:
 
 | Tab | What it does |
 |---|---|
-| Content | The console's games and apps as covers (search, Games / Apps / All, sort by last played, most played or name), with what's running on top. A cover opens that game's page: version, size, region, install date, its home-screen folder; play time (totals + the last 30 days); HA's copies of its saves; its screenshots on the PS4. **Launch** / **Close**, **Back up saves** and **Sync screenshots** for that game. Launch asks first when it would close a game. |
+| Content | The console's games and apps as covers (search, Games / Apps / All, sort by last played, most played or name), with what's running on top. When the signed-in user has home-screen folders, a chip per folder filters the covers, and **Unsorted** shows the titles in no folder. A cover opens that game's page: version, size, region, install date, its home-screen folder; play time (totals + the last 30 days); HA's copies of its saves; its screenshots on the PS4. **Launch** / **Close**, **Back up saves** and **Sync screenshots** for that game. Launch asks first when it would close a game. |
 | Saves | **On PS4** (what the console has, compared with HA) and **In HA** (HA's copies + older versions). Back up (**Stop** ends it after the save being copied), send back to the PS4, download, delete from HA. Copies go to `/share/PS4 Saves/<console>/<user>/`. Saves of a game that is open are never copied. |
 | Screenshots | View, sync to HA, delete on the PS4 (asks first). |
-| Play time | Today, last 7 / 30 days and all time, plus a per-game table. Counts while a game is on screen. |
+| Play time | Today, last 7 / 30 days and all time, plus a per-game table and the recent sessions. Counts while a game is on screen. A wrong session (one that kept counting into a freeze, say) can be deleted: its time comes off the game and the day totals. The session of the game on screen can't, it's still counting. Deleting one from today lowers Play time today, which HA's long-term statistics may read as a reset. |
 | FTP | Browse the PS4's files: upload, download, rename, delete, edit text files. Uploads over ~16 MB fail for now. |
 | Payloads | Send a `.bin` / `.elf` from `/config/ps4/payloads` on the HA host. |
 | Klog | The console's live log. |

@@ -115,6 +115,7 @@ class PS4GoldHENPanel extends HTMLElement {
     else if (this._plConfirm) this._plConfirm = null;
     else if (this._svConfirm) this._svConfirm = null;
     else if (this._gm.confirm) this._gm.confirm = null;
+    else if (this._ptConfirm) this._ptConfirm = null;
     else if (this._ssDelete) this._ssDelete = null;
     else if (this._ssDialog) this._ssDialog = null;
     else if (this._ssView) this._ssView = null;
@@ -786,9 +787,11 @@ class PS4GoldHENPanel extends HTMLElement {
     this._gmStopPoll();
     this._gm = {
       list: null,        // ps4_goldhen/games/list → titles
+      folders: [],       // the logged-in user's home-screen folders: {id, name, titles}
       error: "",
       filter: "",
       kind: "game",      // Games | Apps | All
+      folder: "all",     // the folder chip: all | a folder's id | unsorted (titles in no folder)
       sort: "recent",    // the console's last played order | most played | A–Z
       open: null,        // the title ID whose page is shown
       detail: null,      // ps4_goldhen/games/detail
@@ -824,6 +827,12 @@ class PS4GoldHENPanel extends HTMLElement {
       const resp = await this._hass.callWS({ type: "ps4_goldhen/games/list", entry_id: entryId });
       if (entryId !== this._selectedEntryId) return;
       this._gm.list = resp.titles || [];
+      this._gm.folders = resp.folders || [];
+      // the picked folder is gone (another user logged in, or it was deleted on the console): back to All
+      const f = this._gm.folder;
+      if (f !== "all" && (f !== "unsorted" || !this._gm.folders.length) && !this._gm.folders.some((x) => x.id === f)) {
+        this._gm.folder = "all";
+      }
       this._gm.error = "";
     } catch (e) {
       if (entryId !== this._selectedEntryId) return;
@@ -1009,11 +1018,24 @@ class PS4GoldHENPanel extends HTMLElement {
     if (this._tab === "games" && this._gmIsOpen(entryId, tid)) this._render();
   }
 
-  // the grid's titles: Games / Apps / All, the filter, then the sort (recent = the console's order, as listed)
+  // the titles a folder chip shows, before the Games / Apps / All filter (all = every title)
+  _gmInFolder(folder) {
+    const g = this._gm;
+    const list = g.list || [];
+    if (folder === "all") return list;
+    if (folder === "unsorted") {
+      const filed = new Set(g.folders.flatMap((f) => f.titles));
+      return list.filter((t) => !filed.has(t.title_id));
+    }
+    const ids = new Set(g.folders.find((f) => f.id === folder)?.titles || []);
+    return list.filter((t) => ids.has(t.title_id));
+  }
+
+  // the grid's titles: the folder chip, Games / Apps / All, the filter, then the sort (recent = the console's order)
   _gmTitles() {
     const g = this._gm;
     const q = g.filter.trim().toLowerCase();
-    const items = (g.list || []).filter((t) => (g.kind === "all" || t.kind === g.kind)
+    const items = this._gmInFolder(g.folder).filter((t) => (g.kind === "all" || t.kind === g.kind)
       && (!q || t.name.toLowerCase().includes(q) || t.title_id.toLowerCase().includes(q)));
     if (g.sort === "played") items.sort((a, b) => (b.play?.seconds || 0) - (a.play?.seconds || 0));
     if (g.sort === "name") items.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
@@ -1071,6 +1093,12 @@ class PS4GoldHENPanel extends HTMLElement {
       .map(([v, label]) => `<button data-value="${v}" class="${g.kind === v ? "active" : ""}">${label}</button>`).join("")}</div>`;
     const sort = `<select id="gm-sort" aria-label="Sort">${[["recent", "Last played"], ["played", "Most played"], ["name", "A–Z"]]
       .map(([v, label]) => `<option value="${v}" ${g.sort === v ? "selected" : ""}>${label}</option>`).join("")}</select>`;
+    // the console's folders as chips (only when the user has folders); counts follow Games / Apps / All
+    const count = (folder) => this._gmInFolder(folder).filter((t) => g.kind === "all" || t.kind === g.kind).length;
+    const chips = g.folders.length
+      ? `<div class="gm-folders" id="gm-folders">${[["all", "All folders"], ...g.folders.map((f) => [f.id, f.name]), ["unsorted", "Unsorted"]]
+        .map(([v, label]) => `<button data-folder="${this._escapeHtml(v)}" class="${g.folder === v ? "active" : ""}">${this._escapeHtml(label)}<span class="gm-fcount">${count(v)}</span></button>`).join("")}</div>`
+      : "";
     const body = g.list.length
       ? `<div class="gm-grid" id="gm-grid">${this._gmCards()}</div>`
       : `<div class="muted">Nothing yet. HA reads the console's games and apps once the PS4 is on with GoldHEN's FTP enabled.</div>`;
@@ -1081,6 +1109,7 @@ class PS4GoldHENPanel extends HTMLElement {
           <input id="gm-filter" type="search" placeholder="Search games and apps..." value="${this._escapeHtml(g.filter)}">
           ${seg}${sort}
         </div>
+        ${chips}
         ${body}
       </div>`;
   }
@@ -1392,6 +1421,12 @@ class PS4GoldHENPanel extends HTMLElement {
       g.kind = b.dataset.value;
       this._render();
     });
+    on("#gm-folders", (ev) => {
+      const b = ev.target.closest("button[data-folder]");
+      if (!b || b.dataset.folder === g.folder) return;
+      g.folder = b.dataset.folder;
+      this._render();
+    });
     const sort = $("#gm-sort");
     if (sort) sort.onchange = () => {
       g.sort = sort.value;
@@ -1432,6 +1467,7 @@ class PS4GoldHENPanel extends HTMLElement {
   _ptReset() {
     this._pt = null;
     this._ptError = "";
+    this._ptConfirm = null;  // the session the delete dialog asks about: {title_id, start, name, seconds, busy, error}
     this._ptStopPoll();
   }
 
@@ -1507,23 +1543,86 @@ class PS4GoldHENPanel extends HTMLElement {
     const games = pt.games.map((g) => `
       <tr><td>${this._ptGame(g)}</td><td>${this._ptDuration(g.seconds)}</td><td>${this._ptDuration(g.week)}</td>
         <td>${g.sessions}</td><td>${this._escapeHtml(this._ptWhen(g.last))}</td></tr>`).join("");
+    // the session on screen now is still counting: no delete on its row
     const sessions = pt.sessions.map((x) => {
       const state = x.playing ? `<span class="pill pt-playing">Playing</span>` : x.open ? `<span class="pill">Paused</span>` : "";
+      const del = x.playing ? "" : `<button class="pt-del" data-tid="${this._escapeHtml(x.title_id)}" data-start="${this._escapeHtml(x.start)}"
+        title="Delete this session" aria-label="Delete this session"><ha-icon icon="mdi:delete-outline"></ha-icon></button>`;
       return `<tr><td>${this._ptGame(x)}</td><td>${this._escapeHtml(this._ptWhen(x.start))}</td>
-        <td>${this._ptDuration(x.seconds)}</td><td>${state}</td></tr>`;
+        <td>${this._ptDuration(x.seconds)}</td><td class="pt-act">${state}${del}</td></tr>`;
     }).join("");
     return `${totals}
       <div class="card pt-card"><h3>Games</h3>
         <table><tr><th>Game</th><th>Total</th><th>Last 7 days</th><th>Sessions</th><th>Last played</th></tr>${games}</table>
       </div>
       <div class="card pt-card"><h3>Sessions</h3><div class="muted">Newest first, the last ${pt.sessions.length}.</div>
-        <table><tr><th>Game</th><th>Started</th><th>Played</th><th></th></tr>${sessions}</table>
+        <table id="pt-sessions"><tr><th>Game</th><th>Started</th><th>Played</th><th></th></tr>${sessions}</table>
       </div>`;
   }
 
   _bindPlayTimeEvents() {
-    const refresh = this.shadowRoot.querySelector("#btn-pt-refresh");
+    const $ = (sel) => this.shadowRoot.querySelector(sel);
+    const refresh = $("#btn-pt-refresh");
     if (refresh) refresh.onclick = () => this._ptLoad();
+    const table = $("#pt-sessions");
+    if (table) table.onclick = (ev) => {
+      const b = ev.target.closest("button.pt-del");
+      if (b) this._ptAsk(b.dataset.tid, b.dataset.start);
+    };
+    const cancel = $("#pt-confirm-cancel");
+    if (cancel) cancel.onclick = () => {
+      this._ptConfirm = null;
+      this._render();
+    };
+    const go = $("#pt-confirm-go");
+    if (go) go.onclick = () => this._ptDelete();
+  }
+
+  // the delete dialog for one listed session (not the one on screen: it's still counting)
+  _ptAsk(tid, start) {
+    const x = this._pt?.sessions.find((s) => s.title_id === tid && s.start === start);
+    if (!x || x.playing) return;
+    this._ptConfirm = { title_id: x.title_id, start: x.start, name: x.name, seconds: x.seconds, busy: false, error: "" };
+    this._render();
+  }
+
+  _renderPtConfirm() {
+    const c = this._ptConfirm;
+    const name = c.name ? `<b>${this._escapeHtml(c.name)}</b>` : `<span class="pt-tid">${this._escapeHtml(c.title_id)}</span>`;
+    return html`
+      <div class="editor-overlay ss-dialog sv-dlg" id="pt-confirm" data-dismiss>
+        <div class="editor-container">
+          <h3 style="margin-top:0">Delete this session?</h3>
+          <div>${name} · started ${this._escapeHtml(this._ptWhen(c.start))} · ${this._ptDuration(c.seconds)} played.</div>
+          <div class="muted" style="margin-top:8px">Its time comes off the game's total and the day totals. This can't be undone.</div>
+          ${c.error ? `<div class="ss-warn" style="margin-top:8px">${this._escapeHtml(c.error)}</div>` : ""}
+          <div class="editor-actions">
+            <button id="pt-confirm-cancel">Cancel</button>
+            <button class="btn-danger" id="pt-confirm-go" ${c.busy ? "disabled" : ""}>${c.busy ? "Deleting..." : "Delete"}</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  async _ptDelete() {
+    const c = this._ptConfirm;
+    const entryId = this._selectedEntryId;
+    if (!c || c.busy || !entryId) return;
+    c.busy = true;
+    c.error = "";
+    this._render();
+    try {
+      const data = await this._hass.callWS({ type: "ps4_goldhen/play_time/delete_session", entry_id: entryId,
+        title_id: c.title_id, start: c.start });
+      if (entryId !== this._selectedEntryId || this._ptConfirm !== c) return;
+      this._pt = data;
+      this._ptConfirm = null;
+    } catch (err) {
+      if (this._ptConfirm !== c) return;
+      c.busy = false;
+      c.error = err?.message || String(err);
+    }
+    if (this._tab === "playtime") this._render();
   }
 
   // ── Saves ─────────────────────────────────────────────────
@@ -2607,6 +2706,10 @@ class PS4GoldHENPanel extends HTMLElement {
         .pt-num { font-size:22px; font-weight:600; margin-top:2px; }
         .pt-card h3 { margin:0 0 4px 0; font-size:16px; }
         .pt-tid { font-family:monospace; }
+        .pt-act { white-space:nowrap; text-align:right; }
+        .pt-del { cursor:pointer; background:none; border:none; padding:2px 4px; margin-left:4px; color:var(--secondary-text-color);
+          vertical-align:middle; --mdc-icon-size:18px; }
+        .pt-del:hover { color:var(--error-color, #c62828); }
         .pill.pt-playing { color:var(--success-color, #2e7d32); border-color:currentColor; }
 
         /* Content: covers like the payload grid; a game's page = a hero (the cover over a blurred copy of itself, always
@@ -2616,6 +2719,11 @@ class PS4GoldHENPanel extends HTMLElement {
           min-width:0; box-sizing:border-box; }
         .gm-toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
         .gm-toolbar input[type="search"] { flex:1 1 200px; min-width:0; }
+        .gm-folders { display:flex; flex-wrap:wrap; gap:6px; margin:-4px 0 12px; }
+        .gm-folders button { cursor:pointer; display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border-radius:999px;
+          border:1px solid var(--divider-color); background:var(--card-background-color); color:var(--primary-text-color); font-size:13px; }
+        .gm-folders button.active { background:var(--primary-color); border-color:var(--primary-color); color:#fff; }
+        .gm-fcount { font-size:11.5px; opacity:0.7; }
         .gm-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap:12px; }
         .gm-card { position:relative; }
         .gm-card .payload-btn { text-align:left; }
@@ -2841,6 +2949,7 @@ class PS4GoldHENPanel extends HTMLElement {
       ${this._tab === "saves" && this._svConfirm ? this._renderSvConfirm() : ""}
       ${this._tab === "binloader" && this._plConfirm ? this._renderPlConfirm() : ""}
       ${this._tab === "games" && this._gm.confirm ? this._renderGmConfirm() : ""}
+      ${this._tab === "playtime" && this._ptConfirm ? this._renderPtConfirm() : ""}
       ${this._pw.confirm ? this._renderPwConfirm() : ""}
     `;
 
@@ -2903,7 +3012,10 @@ class PS4GoldHENPanel extends HTMLElement {
           this._ssDelete = null;
         }
 
-        if (this._tab === "playtime" && nextTab !== "playtime") this._ptStopPoll();
+        if (this._tab === "playtime" && nextTab !== "playtime") {
+          this._ptStopPoll();
+          this._ptConfirm = null;
+        }
         if (this._tab === "saves" && nextTab !== "saves") {
           this._svStopPoll();
           this._svConfirm = null;

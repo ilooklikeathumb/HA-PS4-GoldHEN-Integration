@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.1
+
+### Added
+
+- **Folder chips on the Content tab.** When the signed-in user has home-screen folders, a chip per folder filters
+  the covers, and **Unsorted** shows the titles that are in no folder.
+- **Delete a play time session.** The Play time tab's sessions each have a delete button (not the one still
+  counting). The session's time comes off the game's total and the day totals.
+
+### Fixed
+
+- **A game paused behind an app stays known.** Opening an app (Apollo, Spotify, a homebrew app) over a game left
+  behind the home screen made HA forget the game, and so did closing that app from the home screen. Save backup could then copy that game's saves while it was still
+  open, and Turn on after rest didn't bring it back. HA now keeps the game until it's closed or another game starts.
+
 ## 1.3.0
 
 ### Fixed

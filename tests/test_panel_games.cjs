@@ -1,4 +1,4 @@
-// the panel's Content tab — the default tab, the cover grid (Games / Apps / All, filter, sort, escaped names, the running
+// the panel's Content tab — the default tab, the cover grid (Games / Apps / All, folder chips, filter, sort, escaped names, the running
 // title), a game's page (details, play time, saves, its screenshots), Launch / Close asking first only when a game
 // would close, the buttons greyed while the console sleeps, Back / Escape, the console switch. HA only, except the
 // game's screenshots (one list call with its title ID, only while the console is on).
@@ -22,8 +22,8 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '../custom_components/ps4_g
 const MP = 'media_player.ps4_pro_a';
 const COVER = (tid) => `/api/media_player_proxy/${MP}/browse_media/game/${tid}?token=abc123`;
 const ENTRIES = [
-  {entry_id: 'console_a', name: 'PS4 PRO A', ps4_host: '192.0.2.121', media_player: MP},
-  {entry_id: 'console_b', name: 'PS4 PRO B', ps4_host: '192.0.2.189', media_player: null},
+  {entry_id: 'console_a', name: 'PS4 PRO A', ps4_host: '192.0.2.20', media_player: MP},
+  {entry_id: 'console_b', name: 'PS4 PRO B', ps4_host: '192.0.2.30', media_player: null},
 ];
 const TITLES = [
   {title_id: 'CUSA90003', name: '<b>Game C</b>', kind: 'game', cover: COVER('CUSA90003'), built_in: false,
@@ -32,6 +32,7 @@ const TITLES = [
   {title_id: 'CUSA90001', name: 'Alpha Game', kind: 'game', cover: "javascript:alert(1)", built_in: false,
    play: {seconds: 99000, sessions: 9, last: '2026-09-01T20:00:00+00:00'}},
 ];
+let FOLDERS = [];  // the logged-in user's home-screen folders games/list returns for console A
 const SAVES_ON = {mode: 'manual', running: false, progress: {done: 0, total: 0}, last: null, power_state: 'on', status: 'never'};
 const SHOTS_ON = {enabled: true, syncing: false, progress: {done: 0, total: 0}, last_sync: null, power_state: 'on'};
 
@@ -61,7 +62,9 @@ function panel({states = {[MP]: {state: 'idle', attributes: {power_state: 'on'}}
       calls.push(msg);
       if (msg.type === 'ps4_goldhen/list_entries') return {entries: ENTRIES};
       if (msg.type === 'ps4_goldhen/list_payloads') return {payloads: [], payload_dir: '/config/ps4/payloads'};
-      if (msg.type === 'ps4_goldhen/games/list') return {titles: msg.entry_id === 'console_a' ? TITLES : []};
+      if (msg.type === 'ps4_goldhen/games/list') {
+        return msg.entry_id === 'console_a' ? {titles: TITLES, folders: FOLDERS} : {titles: [], folders: []};
+      }
       if (msg.type === 'ps4_goldhen/games/detail') return details[msg.title_id] || detail();
       if (msg.type === 'ps4_goldhen/screenshots/list') return {shots, more: false, asleep: false};
       if (msg.type === 'ps4_goldhen/saves/backup') return {started: true};
@@ -124,6 +127,50 @@ async function main() {
     p._gm.filter = 'cusa90001';
     assert.deepEqual(p._gmTitles().map((t) => t.title_id), ['CUSA90001'], 'the title ID matches too');
     console.log('PASS: the grid filters, sorts, escapes and badges the running title');
+  }
+
+  // folder chips: only when the user has folders; a folder, Unsorted (in no folder), AND with Games / Apps and the
+  // search; counts follow Games / Apps / All; a folder gone after a reload falls back to All
+  {
+    const {p} = panel();
+    await p._loadEntries();
+    await p._gmLoad();
+    assert.doesNotMatch(p.shadowRoot.innerHTML, /id="gm-folders"/, 'no folders: no chips');
+    FOLDERS = [{id: 'F1', name: '<i>Racing</i>', titles: ['CUSA90003']}, {id: 'F2', name: 'Tools', titles: ['APOL00004']}];
+    try {
+      await p._gmLoad();
+      let html = p.shadowRoot.innerHTML;
+      const chips = [...html.matchAll(/data-folder="([^"]+)" class="(active)?">([^<]*)<span class="gm-fcount">(\d+)/g)]
+        .map((m) => [m[1], m[3], Number(m[4]), !!m[2]]);
+      assert.deepEqual(chips, [['all', 'All folders', 2, true], ['F1', '&lt;i&gt;Racing&lt;/i&gt;', 1, false],
+                               ['F2', 'Tools', 0, false], ['unsorted', 'Unsorted', 1, false]], 'Games counts, names escaped');
+      p._gm.folder = 'unsorted';
+      assert.deepEqual(p._gmTitles().map((t) => t.title_id), ['CUSA90001'], 'in no folder');
+      p._gm.folder = 'F1';
+      assert.deepEqual(p._gmTitles().map((t) => t.title_id), ['CUSA90003']);
+      p._gm.filter = 'alpha';
+      assert.deepEqual(p._gmTitles(), [], 'AND with the search');
+      p._gm.filter = '';
+      p._gm.folder = 'F2';
+      assert.deepEqual(p._gmTitles(), [], 'Apollo is an app: not under Games');
+      p._gm.kind = 'all';
+      assert.deepEqual(p._gmTitles().map((t) => t.title_id), ['APOL00004']);
+      p._render();
+      html = p.shadowRoot.innerHTML;
+      assert.match(html, /data-folder="F2" class="active">Tools<span class="gm-fcount">1</);
+      assert.match(html, /data-folder="all" class="">All folders<span class="gm-fcount">3</);
+      FOLDERS = [{id: 'F1', name: 'Racing', titles: ['CUSA90003']}];  // F2 gone: another user logged in
+      await p._gmLoad();
+      assert.equal(p._gm.folder, 'all');
+      p._gm.folder = 'unsorted';
+      FOLDERS = [];  // no folders at all: Unsorted is gone too
+      await p._gmLoad();
+      assert.equal(p._gm.folder, 'all');
+      assert.doesNotMatch(p.shadowRoot.innerHTML, /id="gm-folders"/);
+    } finally {
+      FOLDERS = [];
+    }
+    console.log('PASS: folder chips + Unsorted filter the grid with Games / Apps and the search');
   }
 
   // a game's page: details, play time, HA's saves, that game's screenshots (one list call with its title ID)
@@ -230,7 +277,7 @@ async function main() {
     assert.match(p.shadowRoot.innerHTML, /Close &lt;b&gt;Game C&lt;\/b&gt;\?/);
     await p._gmRun('close');
     assert.deepEqual(JSON.parse(JSON.stringify(services)),
-                     [['ps4_goldhen', 'close_title', {title_id: 'CUSA90003', ps4_host: '192.0.2.121'}]]);
+                     [['ps4_goldhen', 'close_title', {title_id: 'CUSA90003', ps4_host: '192.0.2.20'}]]);
     console.log('PASS: Close asks first and closes this title on this console');
   }
 

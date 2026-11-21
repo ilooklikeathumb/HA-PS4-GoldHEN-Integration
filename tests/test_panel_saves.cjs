@@ -65,7 +65,7 @@ function settingsFor(mode) {
     status: 'never', power_state: 'on', sent: null};
 }
 
-const ENTRIES = [{entry_id: 'console_a', title: 'PS4 GoldHEN (192.0.2.121)', name: 'PS4 PRO A', ps4_host: '192.0.2.121'}];
+const ENTRIES = [{entry_id: 'console_a', title: 'PS4 GoldHEN (192.0.2.20)', name: 'PS4 PRO A', ps4_host: '192.0.2.20'}];
 
 function panel(settings, entries = ENTRIES, read = consoleRead()) {
   const calls = [];
@@ -478,7 +478,7 @@ async function main() {
   }
 
   {
-    const two = [...ENTRIES, {entry_id: 'console_b', title: 'PS4 GoldHEN (192.0.2.189)', name: 'PS4 PRO B', ps4_host: '192.0.2.189'}];
+    const two = [...ENTRIES, {entry_id: 'console_b', title: 'PS4 GoldHEN (192.0.2.30)', name: 'PS4 PRO B', ps4_host: '192.0.2.30'}];
     const {p, calls} = await open(settingsFor('manual'), two);
     const {click, ok} = wire(p);
     const select = {value: 'console_b'};

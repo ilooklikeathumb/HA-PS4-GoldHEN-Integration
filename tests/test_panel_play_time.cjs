@@ -1,4 +1,4 @@
-// the panel's Play time tab — totals, games, sessions, escaped names, HA-only reads, per console.
+// the panel's Play time tab — totals, games, sessions, deleting a session, escaped names, HA-only reads, per console.
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -39,8 +39,13 @@ function panel(summaries) {
     callWS: async (msg) => {
       calls.push(msg);
       if (msg.type === 'ps4_goldhen/list_entries') {
-        return {entries: [{entry_id: 'console_a', name: 'PS4 PRO A', ps4_host: '192.0.2.121'},
-                          {entry_id: 'console_b', name: 'Console B PS4', ps4_host: '192.0.2.189'}]};
+        return {entries: [{entry_id: 'console_a', name: 'PS4 PRO A', ps4_host: '192.0.2.20'},
+                          {entry_id: 'console_b', name: 'Console B PS4', ps4_host: '192.0.2.30'}]};
+      }
+      if (msg.type === 'ps4_goldhen/play_time/delete_session') {
+        const s = summaries.delete;
+        if (s instanceof Error) throw s;
+        return s;
       }
       if (msg.type === 'ps4_goldhen/play_time') {
         const s = summaries[msg.entry_id];
@@ -112,6 +117,49 @@ async function main() {
     console.log('PASS: error shown');
   }
 
+  // delete a session: not the one on screen; asks first (escaped); the call; the new totals; an error stays in the
+  // dialog; Escape / a tab or console switch closes it
+  {
+    const after = {...SUMMARY, total: 4020, month: 4020, games: [SUMMARY.games[0]], sessions: [SUMMARY.sessions[0]]};
+    const {p, calls} = panel({console_a: SUMMARY, delete: after});
+    await p._loadEntries();
+    p._tab = 'playtime';
+    await p._ptLoad();
+    let html = p.shadowRoot.innerHTML;
+    assert.deepEqual([...html.matchAll(/class="pt-del" data-tid="(\w+)" data-start="([^"]+)"/g)].map((m) => [m[1], m[2]]),
+                     [['CUSA90006', '2026-10-01T19:10:00+00:00']], 'no delete on the Playing row');
+    p._ptAsk('CUSA90005', '2026-10-16T20:00:00+00:00');
+    assert.equal(p._ptConfirm, null, 'still counting: no dialog');
+    p._ptAsk('CUSA90006', '2026-10-01T19:10:00+00:00');
+    html = p.shadowRoot.innerHTML;
+    assert.match(html, /id="pt-confirm"/);
+    assert.match(html, /Delete this session\?/);
+    assert.match(html, /<span class="pt-tid">CUSA90006<\/span> · started [^<]+ · 50m played\./);
+    assert.ok(p._closeOverlay());
+    assert.equal(p._ptConfirm, null, 'Escape closes it');
+    p._ptAsk('CUSA90006', '2026-10-01T19:10:00+00:00');
+    await p._ptDelete();
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), {type: 'ps4_goldhen/play_time/delete_session', entry_id: 'console_a',
+                     title_id: 'CUSA90006', start: '2026-10-01T19:10:00+00:00'});
+    assert.equal(p._ptConfirm, null);
+    html = p.shadowRoot.innerHTML;
+    assert.match(html, /All time<\/div><div class="pt-num">1h 7m/, 'the totals HA sent back');
+    assert.doesNotMatch(html, /CUSA90006/);
+    // an error stays in the dialog, the button usable again
+    const failing = panel({console_a: SUMMARY, delete: new Error("That session isn't in HA's play time any more")});
+    await failing.p._loadEntries();
+    failing.p._tab = 'playtime';
+    await failing.p._ptLoad();
+    failing.p._ptAsk('CUSA90006', '2026-10-01T19:10:00+00:00');
+    await failing.p._ptDelete();
+    html = failing.p.shadowRoot.innerHTML;
+    assert.match(html, /class="ss-warn"[^>]*>That session isn&#39;t in HA&#39;s play time any more</, 'escaped');
+    assert.match(html, /id="pt-confirm-go" >Delete</);
+    failing.p._selectEntry('console_b');
+    assert.equal(failing.p._ptConfirm, null, 'a console switch closes it');
+    console.log('PASS: delete a session asks first, skips the one on screen, shows the new totals or the error');
+  }
+
   {
     const {p} = panel({});
     assert.equal(p._ptDuration(0), '0m');
@@ -119,7 +167,7 @@ async function main() {
     assert.equal(p._ptDuration(59 * 60), '59m');
     assert.equal(p._ptDuration(3600 + 5 * 60 + 59), '1h 5m');
     assert.equal(p._ptDuration(3 * 3600), '3h');
-    assert.equal(p._ptDuration(11244), '3h 7m');  // 187.4 min: what the kiosk showed as "187 min"
+    assert.equal(p._ptDuration(11244), '3h 7m');  // 187.4 min
     assert.equal(p._ptDuration(24 * 3600), '1d');
     assert.equal(p._ptDuration(52 * 3600 + 59 * 60), '2d 4h');
     console.log('PASS: durations');

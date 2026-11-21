@@ -108,22 +108,22 @@ class FakeFTP:
 def live_like_console():
     """The three shots on a 12.00 Pro: two Game D trophy shots, one home screen shot."""
     c = FakeConsole()
-    c.add_shot("CUSA90005", "375", "20261015_110310_00680394.jpg", "20261015150310", size=1028262, trophy=True)
-    c.add_shot("CUSA90005", "3e9", "20261015_111203_00205776.jpg", "20261015151203", size=885853, trophy=True)
-    c.add_shot("NPXS20001", "147", "20261015_214637_00434169.jpg", "20261016014637", size=383363)
+    c.add_shot("CUSA90005", "375", "20261015_110310_00000013.jpg", "20261015150310", size=1028262, trophy=True)
+    c.add_shot("CUSA90005", "3e9", "20261015_111203_00000012.jpg", "20261015151203", size=885853, trophy=True)
+    c.add_shot("NPXS20001", "147", "20261015_214637_00000011.jpg", "20261016014637", size=383363)
     return c
 
 
 class PathRules(unittest.TestCase):
     def test_valid_rel_accepts_console_shapes_only(self):
-        self.assertTrue(cf.valid_rel("NPXS20001/CUSA90005/375/20261015_110310_00680394.jpg"))
+        self.assertTrue(cf.valid_rel("NPXS20001/CUSA90005/375/20261015_110310_00000013.jpg"))
         self.assertTrue(cf.valid_rel("NPXS20001/CUSA90005/3e9/shot.PNG"))
         for bad in ("../x/y/z.jpg", "a/b/c.jpg", "a/b/c/d/e.jpg", "a/b/../x.jpg", "/a/b/c/d.jpg", "a/b/c/d.dat",
                     "a/b c/d/e.jpg", None, 5):
             self.assertFalse(cf.valid_rel(bad), bad)
 
     def test_taken_is_the_console_clock_from_the_name(self):
-        self.assertEqual(cf.taken_from_name("20261015_110310_00680394.jpg"), "2026-10-15T11:03:10")
+        self.assertEqual(cf.taken_from_name("20261015_110310_00000013.jpg"), "2026-10-15T11:03:10")
         self.assertIsNone(cf.taken_from_name("photo.jpg"))
 
     def test_folder_names(self):
@@ -153,7 +153,7 @@ class ConnectRetry(unittest.TestCase):
             def close(self):
                 pass
 
-        ftp = cf.connect("192.0.2.121", 2121, factory=Flaky, sleep=sleeps.append)
+        ftp = cf.connect("192.0.2.20", 2121, factory=Flaky, sleep=sleeps.append)
         self.assertIsInstance(ftp, Flaky)
         self.assertEqual(len(attempts), 3)
         self.assertEqual(sleeps, [cf.CONNECT_RETRY_S] * 2)
@@ -167,7 +167,7 @@ class ConnectRetry(unittest.TestCase):
                 pass
 
         with self.assertRaises(ConnectionRefusedError):
-            cf.connect("192.0.2.121", 2121, factory=Refused, sleep=lambda s: None)
+            cf.connect("192.0.2.20", 2121, factory=Refused, sleep=lambda s: None)
 
     def test_other_errors_are_not_retried(self):
         calls = []
@@ -178,7 +178,7 @@ class ConnectRetry(unittest.TestCase):
                 raise TimeoutError("timed out")
 
         with self.assertRaises(TimeoutError):
-            cf.connect("192.0.2.121", 2121, factory=Down, sleep=lambda s: None)
+            cf.connect("192.0.2.20", 2121, factory=Down, sleep=lambda s: None)
         self.assertEqual(len(calls), 1)
 
 
@@ -186,9 +186,9 @@ class Walk(unittest.TestCase):
     def test_live_layout_newest_first_with_trophy_flag(self):
         shots = cf.all_shots(FakeFTP(live_like_console()))
         self.assertEqual([s["name"] for s in shots], [
-            "20261015_214637_00434169.jpg", "20261015_111203_00205776.jpg", "20261015_110310_00680394.jpg"])
+            "20261015_214637_00000011.jpg", "20261015_111203_00000012.jpg", "20261015_110310_00000013.jpg"])
         home, game_d_late, game_d_early = shots
-        self.assertEqual(home["rel"], "NPXS20001/NPXS20001/147/20261015_214637_00434169.jpg")
+        self.assertEqual(home["rel"], "NPXS20001/NPXS20001/147/20261015_214637_00000011.jpg")
         self.assertEqual((home["title_id"], home["size"], home["trophy"]), ("NPXS20001", 383363, False))
         self.assertEqual((game_d_early["title_id"], game_d_early["trophy"]), ("CUSA90005", True))
         self.assertEqual(game_d_early["modified_utc"], "2026-10-15T15:03:10Z")
@@ -222,7 +222,7 @@ class Walk(unittest.TestCase):
         ftp = FakeFTP(c)
         shots = cf.all_shots(ftp, "CUSA90005")
         self.assertEqual([s["name"] for s in shots], [
-            "20261016_110000_00000002.jpg", "20261015_111203_00205776.jpg", "20261015_110310_00680394.jpg"])
+            "20261016_110000_00000002.jpg", "20261015_111203_00000012.jpg", "20261015_110310_00000013.jpg"])
         self.assertEqual({s["title_id"] for s in shots}, {"CUSA90005"})
         self.assertNotIn(f"{P}/NPXS20001", ftp.listings)  # the apps' game folders aren't listed
         self.assertFalse(any("CUSA90006" in p or p.endswith("/NPXS20001/NPXS20001") for p in ftp.listings))
@@ -231,7 +231,7 @@ class Walk(unittest.TestCase):
 
     def test_shot_by_rel(self):
         ftp = FakeFTP(live_like_console())
-        rel = "NPXS20001/CUSA90005/3e9/20261015_111203_00205776.jpg"
+        rel = "NPXS20001/CUSA90005/3e9/20261015_111203_00000012.jpg"
         self.assertEqual(cf.shot_by_rel(ftp, rel)["size"], 885853)
         self.assertIsNone(cf.shot_by_rel(ftp, "NPXS20001/CUSA90005/3e9/20991231_000000_00000000.jpg"))
         self.assertIsNone(cf.shot_by_rel(ftp, "../../etc/passwd.jpg"))
@@ -247,15 +247,15 @@ class Files(unittest.TestCase):
 
     def test_download_streams_to_part_then_renames(self):
         ftp = FakeFTP(live_like_console())
-        dest = self.dir / "PS4 PRO A" / "Home screen" / "20261015_214637_00434169.jpg"
-        size = cf.download(ftp, f"{P}/NPXS20001/NPXS20001/147/20261015_214637_00434169.jpg", dest)
+        dest = self.dir / "PS4 PRO A" / "Home screen" / "20261015_214637_00000011.jpg"
+        size = cf.download(ftp, f"{P}/NPXS20001/NPXS20001/147/20261015_214637_00000011.jpg", dest)
         self.assertEqual(size, 383363)
         self.assertEqual(dest.stat().st_size, 383363)
         self.assertEqual(list(dest.parent.iterdir()), [dest])
 
     def test_failed_download_leaves_nothing(self):
         ftp = FakeFTP(live_like_console())
-        remote = f"{P}/NPXS20001/NPXS20001/147/20261015_214637_00434169.jpg"
+        remote = f"{P}/NPXS20001/NPXS20001/147/20261015_214637_00000011.jpg"
         ftp.fail_retr.add(remote)
         dest = self.dir / "x" / "shot.jpg"
         with self.assertRaises(ConnectionResetError):
@@ -301,14 +301,14 @@ class Files(unittest.TestCase):
     def test_delete_shot_removes_image_sidecars_and_thumbnail(self):
         c = live_like_console()
         ftp = FakeFTP(c)
-        rel = "NPXS20001/CUSA90005/375/20261015_110310_00680394.jpg"  # trophy shot: .dat + .ext
+        rel = "NPXS20001/CUSA90005/375/20261015_110310_00000013.jpg"  # trophy shot: .dat + .ext
         self.assertEqual(cf.delete_shot(ftp, rel), 4)
         self.assertEqual(sorted(p.rsplit("/", 1)[1] for p in ftp.deleted), [
-            "20261015_110310_00680394.dat", "20261015_110310_00680394.ext", "20261015_110310_00680394.jpg",
-            "20261015_110310_00680394.jpg.jpg"])
+            "20261015_110310_00000013.dat", "20261015_110310_00000013.ext", "20261015_110310_00000013.jpg",
+            "20261015_110310_00000013.jpg.jpg"])
         self.assertEqual([s["rel"] for s in cf.all_shots(ftp)], [
-            "NPXS20001/NPXS20001/147/20261015_214637_00434169.jpg",
-            "NPXS20001/CUSA90005/3e9/20261015_111203_00205776.jpg"], "the other shots are untouched")
+            "NPXS20001/NPXS20001/147/20261015_214637_00000011.jpg",
+            "NPXS20001/CUSA90005/3e9/20261015_111203_00000012.jpg"], "the other shots are untouched")
         self.assertEqual(cf.delete_shot(ftp, rel), 0, "already gone: 550s are skipped")
         with self.assertRaises(ValueError):
             cf.delete_shot(ftp, "../../system/x.jpg")

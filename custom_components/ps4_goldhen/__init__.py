@@ -108,7 +108,7 @@ _PANEL_SIDEBAR_ICON   = "mdi:sony-playstation"
 _PANEL_WEBCOMPONENT   = "ps4-goldhen-panel"
 
 _JS_STATIC_URL            = "/api/ps4_goldhen/frontend/ps4-goldhen-panel.js"
-_JS_MODULE_URL            = f"{_JS_STATIC_URL}?v=1.3.0"  # cache bust: change it with every panel change
+_JS_MODULE_URL            = f"{_JS_STATIC_URL}?v=1.3.1"  # cache bust: change it with every panel change
 _LOGO_STATIC_URL          = "/api/ps4_goldhen/frontend/goldhen_logo.png"
 _PAYLOAD_ICONS_STATIC_URL = "/api/ps4_goldhen/frontend/payload_icons"
 
@@ -141,6 +141,15 @@ _KLOG_EXIT_TO_HOME_PATTERN = re.compile(
     r"OnFocusActiveSceneChanged\s+\[ApplicationExitScene\s*:\s*ApplicationExitScene\]\s*->\s*\[ContentAreaScene\s*:\s*ContentAreaScene\]",
     re.IGNORECASE,
 )
+# the console's "close application" screen opening (from the quick menu or a tile's Options), and each title it kills
+# while it's open. Closing an app from the home screen kills only that app (+ NPXS22010, a system dialog helper), so
+# the exit line alone doesn't say the game behind closed. Starting an app over a suspended game shows
+# [LaunchWaitingSceneBody : ApplicationExitScene] instead, which closes nothing and isn't matched.
+_KLOG_EXIT_SCENE_OPEN_PATTERN = re.compile(
+    r"OnFocusActiveSceneChanged\s+\[[^\]]*\]\s*->\s*\[ApplicationExitScene\s*:\s*ApplicationExitScene\]",
+    re.IGNORECASE,
+)
+_KLOG_KILL_PATTERN = re.compile(r"\[SceLncService\]\s+BlockingKill\(\).*titleId=\{([A-Z]{4}\d{5})\}", re.IGNORECASE)
 # reasons the game was closed (not left running behind the home screen)
 _KLOG_CLOSE_REASONS = frozenset({"game_close_detected", "bgft_game_stopped", "exit_scene_to_home"})
 
@@ -503,10 +512,15 @@ def _drop_shared_cover_cache() -> None:
 # ── Klog state machine ─────────────────────────────────────────────────────────
 
 class KlogStateMachine:
-    def __init__(self, installed: Callable[[str], bool] | None = None) -> None:
+    def __init__(
+        self, installed: Callable[[str], bool] | None = None, runs_as_game: Callable[[str], bool] | None = None,
+    ) -> None:
         # whether app.db lists a title as installed: homebrew can take a system-style NPXS ID (the homebrew Store
         # does), and an installed one is a title like any other, never the home screen
         self._installed = installed or (lambda _tid: False)
+        # whether the console runs a title as a game (`db.runs_as_game`): a game taking focus closes the game
+        # suspended behind it; an app (Apollo, Spotify, Itemzflow…) runs next to it and leaves it suspended
+        self._runs_as_game = runs_as_game or (lambda _tid: True)
         self.current_title_id: str | None = None
         self.last_reason       = "init"
         self.last_signal_line  = ""
@@ -524,14 +538,16 @@ class KlogStateMachine:
         # their home-screen folders
 
         self.login_user_id: str | None = None
-        # the game left running behind the home screen (PS button) or in rest; None once it's closed,
-        # another game takes focus or the console goes off. Save backup backs it up when it's left.
+        # the game left running behind the home screen (PS button) or in rest, also while an app is in front;
+        # None once it's closed, a game takes focus or the console goes off. Never an app. Save backup backs it up when it's left.
         self.suspended_title_id: str | None = None
         # HA watched the console turn on and then go into rest, so `suspended_title_id` is all that rest left
         # suspended (None = nothing) and turn on can skip the resume payload. False after an HA start, or for a rest
         # whose on-time HA didn't see from the start (something suspended before HA joined stays invisible).
         self.suspended_known: bool = False
         self._saw_power_on = False
+        # titles killed since the "close application" screen opened; None = that screen's opening wasn't seen
+        self._exit_kills: set[str] | None = None
         # on, but klog silent and no DDP reply (`on_ddp_silence_check`): frozen
         self.not_responding: bool = False
         self._ddp_misses = 0
@@ -652,7 +668,18 @@ class KlogStateMachine:
                 return self._set(None, "bgft_game_stopped", line)
             return self._clear_suspended(tid, "bgft_game_stopped", line)
 
+        if _KLOG_EXIT_SCENE_OPEN_PATTERN.search(line):
+            self._exit_kills = set()
+            return False
+
+        m = _KLOG_KILL_PATTERN.search(line)
+        if m:
+            if self._exit_kills is not None:
+                self._exit_kills.add(m.group(1).strip().upper())
+            return False
+
         if _KLOG_EXIT_TO_HOME_PATTERN.search(line):
+            kills, self._exit_kills = self._exit_kills, None
             if self._pending_launch:
                 _LOGGER.debug(
                     "Ignoring exit_scene_to_home — launch pending for %s",
@@ -661,16 +688,22 @@ class KlogStateMachine:
                 return False
             if self.current_title_id is not None:
                 return self._set(None, "exit_scene_to_home", line)
+            # the screen's opening was seen: only the titles killed since closed (an app, or nothing if it was left)
+            if kills is not None and self.suspended_title_id not in kills:
+                return False
             return self._clear_suspended(None, "exit_scene_to_home", line)
 
         return False
 
     def _set(self, title_id: str | None, reason: str, line: str) -> bool:
         changed                = self.current_title_id != title_id
-        # a game losing focus without a close line keeps running behind the home screen / in rest
+        # a game losing focus without a close line keeps running behind the home screen / in rest. A game taking
+        # focus is that game or replaces it; an app taking focus or losing it leaves it as it is.
         if title_id is not None:
-            self.suspended_title_id = None
-        elif self.current_title_id is not None and reason not in _KLOG_CLOSE_REASONS:
+            if self._runs_as_game(title_id):
+                self.suspended_title_id = None
+        elif (self.current_title_id is not None and reason not in _KLOG_CLOSE_REASONS
+              and self._runs_as_game(self.current_title_id)):
             self.suspended_title_id = self.current_title_id
         self.current_title_id  = title_id
         self._pending_launch   = None
@@ -720,6 +753,7 @@ class KlogStateMachine:
         self._connected_at = now
         self._rest_or_off_seen_since_connect = False
         self._dropped_while_on = False
+        self._exit_kills = None  # lines missed while away: the next exit screen starts fresh
         self._clear_not_responding()
 
     def on_klog_disconnected(self) -> None:
@@ -1455,7 +1489,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     klog_port      = entry.data.get(CONF_KLOG_PORT,      DEFAULT_KLOG_PORT)
 
     root          = _ensure_domain_root(hass)
-    state_machine = KlogStateMachine(lambda tid: ps4_db.is_listed(root.get(entry.entry_id, {}).get("game_map", {}), tid))
+    state_machine = KlogStateMachine(
+        lambda tid: ps4_db.is_listed(root.get(entry.entry_id, {}).get("game_map", {}), tid),
+        lambda tid: ps4_db.runs_as_game(root.get(entry.entry_id, {}).get("game_map", {}), tid),
+    )
 
     root[entry.entry_id] = {
         "host":               host,

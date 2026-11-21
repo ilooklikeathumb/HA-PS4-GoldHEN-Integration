@@ -295,6 +295,16 @@ class TrackerRuleTests(unittest.TestCase):
         self.assertEqual([(k, p["title_id"], p.get("reason"), p.get("background")) for k, p in out],
                          [("left", GAME_D, "switched", True), ("started", GAME_E, None, None)])
 
+    def test_app_over_a_suspended_game_leaves_it_suspended(self):  # save backup still treats it as open
+        app = "APOL00004"
+        t = gs.GameSessionTracker()
+        t.update(self.data(suspended_title_id=GAME_D), self.T0, NAMES.get)
+        out = t.update(self.data(title_id=app, suspended_title_id=GAME_D), self.T0 + timedelta(minutes=1), NAMES.get)
+        self.assertEqual([(k, p["title_id"]) for k, p in out], [("started", app)])
+        out = t.update(self.data(suspended_title_id=GAME_D), self.T0 + timedelta(minutes=2), NAMES.get)
+        self.assertEqual([(k, p["title_id"], p["background"]) for k, p in out], [("left", app, False)])
+        self.assertEqual(t.suspended, GAME_D)
+
     def test_klog_drop_with_a_suspended_game_says_nothing(self):
         t = gs.GameSessionTracker()
         t.update(self.data(suspended_title_id=GAME_D), self.T0, NAMES.get)

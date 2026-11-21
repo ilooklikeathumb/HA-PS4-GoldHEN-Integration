@@ -74,22 +74,22 @@ def make(rows):
     return registry, hass, ns
 
 
-def entry(entry_id="E1", host="192.0.2.176", version=1, minor_version=1):
+def entry(entry_id="E1", host="192.0.2.40", version=1, minor_version=1):
     return SimpleNamespace(entry_id=entry_id, data={"ps4_host": host}, title=f"PS4 GoldHEN ({host})",
                            version=version, minor_version=minor_version)
 
 
 # a 1.1.0 install: host-based IDs, plus the save backup / screenshot entities that already used the entry
 ROWS_1_1 = [
-    ("media_player.ps4_9_03", "ps4_goldhen_192.0.2.176_media_player", "E1"),
-    ("sensor.ps4_9_03_status", "ps4_goldhen_192.0.2.176_status", "E1"),
-    ("sensor.ps4_9_03_play_time_today", "ps4_goldhen_192.0.2.176_play_time_today", "E1"),
-    ("switch.ps4_9_03_fan_control", "ps4_goldhen_192.0.2.176_fan_control", "E1"),
-    ("number.ps4_9_03_fan_target_temperature", "ps4_goldhen_192.0.2.176_fan_threshold", "E1"),
-    ("image.ps4_9_03_latest_screenshot", "ps4_goldhen_E1_latest_screenshot", "E1"),
-    ("sensor.ps4_9_03_save_backup_status", "ps4_goldhen_E1_save_backup_status", "E1"),
+    ("media_player.ps4_a", "ps4_goldhen_192.0.2.40_media_player", "E1"),
+    ("sensor.ps4_a_status", "ps4_goldhen_192.0.2.40_status", "E1"),
+    ("sensor.ps4_a_play_time_today", "ps4_goldhen_192.0.2.40_play_time_today", "E1"),
+    ("switch.ps4_a_fan_control", "ps4_goldhen_192.0.2.40_fan_control", "E1"),
+    ("number.ps4_a_fan_target_temperature", "ps4_goldhen_192.0.2.40_fan_threshold", "E1"),
+    ("image.ps4_a_latest_screenshot", "ps4_goldhen_E1_latest_screenshot", "E1"),
+    ("sensor.ps4_a_save_backup_status", "ps4_goldhen_E1_save_backup_status", "E1"),
     # another console's entry: not this migration's
-    ("sensor.ps4_pro_status", "ps4_goldhen_192.0.2.121_status", "E2"),
+    ("sensor.ps4_pro_status", "ps4_goldhen_192.0.2.20_status", "E2"),
 ]
 
 
@@ -98,22 +98,22 @@ class MigrationTests(unittest.TestCase):
         registry, hass, ns = make(ROWS_1_1)
         self.assertEqual(ns["_migrate_unique_ids"](hass, entry()), 5)
         self.assertEqual(registry.ids(), {
-            "media_player.ps4_9_03": "ps4_goldhen_E1_media_player",
-            "sensor.ps4_9_03_status": "ps4_goldhen_E1_status",
-            "sensor.ps4_9_03_play_time_today": "ps4_goldhen_E1_play_time_today",
-            "switch.ps4_9_03_fan_control": "ps4_goldhen_E1_fan_control",
-            "number.ps4_9_03_fan_target_temperature": "ps4_goldhen_E1_fan_threshold",
-            "image.ps4_9_03_latest_screenshot": "ps4_goldhen_E1_latest_screenshot",  # already the entry's
-            "sensor.ps4_9_03_save_backup_status": "ps4_goldhen_E1_save_backup_status",
-            "sensor.ps4_pro_status": "ps4_goldhen_192.0.2.121_status",  # E2 waits for its own migration
+            "media_player.ps4_a": "ps4_goldhen_E1_media_player",
+            "sensor.ps4_a_status": "ps4_goldhen_E1_status",
+            "sensor.ps4_a_play_time_today": "ps4_goldhen_E1_play_time_today",
+            "switch.ps4_a_fan_control": "ps4_goldhen_E1_fan_control",
+            "number.ps4_a_fan_target_temperature": "ps4_goldhen_E1_fan_threshold",
+            "image.ps4_a_latest_screenshot": "ps4_goldhen_E1_latest_screenshot",  # already the entry's
+            "sensor.ps4_a_save_backup_status": "ps4_goldhen_E1_save_backup_status",
+            "sensor.ps4_pro_status": "ps4_goldhen_192.0.2.20_status",  # E2 waits for its own migration
         })
 
     def test_ids_match_what_the_entities_build_after_an_ip_change(self):
         registry, hass, ns = make(ROWS_1_1)
         ns["_migrate_unique_ids"](hass, entry())
         moved = entry(host="192.0.2.150")  # DHCP follow / Configure: same entry, new host
-        for entity_id, key in (("media_player.ps4_9_03", "media_player"), ("sensor.ps4_9_03_status", "status"),
-                               ("switch.ps4_9_03_fan_control", "fan_control")):
+        for entity_id, key in (("media_player.ps4_a", "media_player"), ("sensor.ps4_a_status", "status"),
+                               ("switch.ps4_a_fan_control", "fan_control")):
             with self.subTest(entity=entity_id):
                 self.assertEqual(registry.async_get_entity_id(entity_id.split(".")[0], DOMAIN,
                                                               ns["entity_unique_id"](moved, key)), entity_id)
@@ -121,9 +121,9 @@ class MigrationTests(unittest.TestCase):
     def test_upstream_0_9_entities_move_too(self):
         # Tech-Morph's 0.9.x: the same host-based scheme, entities this integration no longer makes included
         registry, hass, ns = make([
-            ("sensor.ps4_ftp_status", "ps4_goldhen_192.0.2.176_ftp_status", "E1"),
-            ("button.ps4_restart", "ps4_goldhen_192.0.2.176_restart", "E1"),
-            ("sensor.ps4_soc_power", "ps4_goldhen_192.0.2.176_soc_power", "E1"),
+            ("sensor.ps4_ftp_status", "ps4_goldhen_192.0.2.40_ftp_status", "E1"),
+            ("button.ps4_restart", "ps4_goldhen_192.0.2.40_restart", "E1"),
+            ("sensor.ps4_soc_power", "ps4_goldhen_192.0.2.40_soc_power", "E1"),
         ])
         self.assertEqual(ns["_migrate_unique_ids"](hass, entry()), 3)
         self.assertEqual(set(registry.ids().values()),
@@ -133,7 +133,7 @@ class MigrationTests(unittest.TestCase):
         # an IP move before this version left orphans keyed by the old IP; the live `_2` entities move
         registry, hass, ns = make([
             ("sensor.ps4_status", "ps4_goldhen_192.0.2.100_status", "E1"),
-            ("sensor.ps4_status_2", "ps4_goldhen_192.0.2.176_status", "E1"),
+            ("sensor.ps4_status_2", "ps4_goldhen_192.0.2.40_status", "E1"),
         ])
         self.assertEqual(ns["_migrate_unique_ids"](hass, entry()), 1)
         self.assertEqual(registry.ids(), {"sensor.ps4_status": "ps4_goldhen_192.0.2.100_status",
@@ -141,12 +141,12 @@ class MigrationTests(unittest.TestCase):
 
     def test_a_taken_id_is_skipped(self):
         registry, hass, ns = make([
-            ("sensor.ps4_status", "ps4_goldhen_192.0.2.176_status", "E1"),
+            ("sensor.ps4_status", "ps4_goldhen_192.0.2.40_status", "E1"),
             ("sensor.ps4_status_2", "ps4_goldhen_E1_status", "E1"),
         ])
         with self.assertLogs("migration-test", "WARNING"):
             self.assertEqual(ns["_migrate_unique_ids"](hass, entry()), 0)
-        self.assertEqual(registry.ids()["sensor.ps4_status"], "ps4_goldhen_192.0.2.176_status")
+        self.assertEqual(registry.ids()["sensor.ps4_status"], "ps4_goldhen_192.0.2.40_status")
 
     def test_hostname_host(self):
         registry, hass, ns = make([("sensor.ps4_status", "ps4_goldhen_ps4-pro.lan_status", "E1")])
@@ -179,15 +179,15 @@ class MigrateEntryTests(unittest.TestCase):
         e = entry()
         self.assertTrue(asyncio.run(ns["async_migrate_entry"](hass, e)))
         self.assertEqual(hass.config_entries.updates, [{"minor_version": 2}])
-        self.assertEqual(registry.ids()["sensor.ps4_9_03_status"], "ps4_goldhen_E1_status")
+        self.assertEqual(registry.ids()["sensor.ps4_a_status"], "ps4_goldhen_E1_status")
         self.assertTrue(asyncio.run(ns["async_migrate_entry"](hass, e)))  # 1.2 now: nothing more
         self.assertEqual(hass.config_entries.updates, [{"minor_version": 2}])
 
     def test_1_2_is_left_alone(self):
         registry, hass, ns = make(ROWS_1_1)
         self.assertTrue(asyncio.run(ns["async_migrate_entry"](hass, entry(minor_version=2))))
-        self.assertEqual((hass.config_entries.updates, registry.ids()["sensor.ps4_9_03_status"]),
-                         ([], "ps4_goldhen_192.0.2.176_status"))
+        self.assertEqual((hass.config_entries.updates, registry.ids()["sensor.ps4_a_status"]),
+                         ([], "ps4_goldhen_192.0.2.40_status"))
 
     def test_newer_major_version_refused(self):
         registry, hass, ns = make(ROWS_1_1)

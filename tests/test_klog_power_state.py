@@ -225,9 +225,9 @@ class ChooseUserScreenTests(unittest.TestCase):
 
     def test_other_user_login_is_a_change(self):
         feed(self.sm, self.WELCOME + [self.RP_LOGIN])
-        self.assertTrue(self.sm.ingest("<118>[Theme/I] : OnLogin : 1C99F420"))
-        self.assertEqual(self.sm.login_user_id, "1c99f420")
-        self.assertFalse(self.sm.ingest("<118>[Theme/I] : OnLogin : 1c99f420"))
+        self.assertTrue(self.sm.ingest("<118>[Theme/I] : OnLogin : 1A2B3C10"))
+        self.assertEqual(self.sm.login_user_id, "1a2b3c10")
+        self.assertFalse(self.sm.ingest("<118>[Theme/I] : OnLogin : 1a2b3c10"))
 
 
 class HeartbeatGraceTests(unittest.TestCase):
@@ -591,6 +591,130 @@ class SuspendedKnownTests(unittest.TestCase):
         sm = self.watched()
         feed(sm, [GAME_FOCUS] + REST_FROM_GAME + WAKE)
         self.assertEqual((sm.power_state, sm.suspended_known, sm.suspended_title_id), ("on", True, "CUSA90007"))
+
+
+class SuspendedBehindAnAppTests(unittest.TestCase):
+    """An app (Apollo, Spotify, Itemzflow…) runs next to the game suspended behind the home screen: opening or leaving
+    it keeps that game suspended, so save backup still skips it and turn on still resumes it. Only a game taking focus
+    replaces it. Order from a live capture (FW 9.03: Apollo opened over a suspended game, which later resumed in its
+    own process)."""
+
+    APP = "APOL00004"
+    OTHER_GAME = "CUSA90005"
+
+    def watched(self):
+        sm = KlogStateMachine(runs_as_game=lambda tid: tid != self.APP)
+        sm.klog_connected = True
+        sm.on_klog_connected(0.0)
+        feed(sm, [KEEPING] + WAKE + [GAME_FOCUS, HOME_FOCUS])  # game, then the PS button
+        return sm
+
+    def focus(self, old, new):
+        return f"<118>[SL] AppFocusChanged [{old}] -> [{new}]"
+
+    def test_app_in_front_keeps_the_game_suspended(self):
+        sm = self.watched()
+        feed(sm, [self.focus("NPXS20001", self.APP)])
+        self.assertEqual((sm.current_title_id, sm.suspended_title_id), (self.APP, "CUSA90007"))
+
+    def test_leaving_the_app_keeps_the_game_not_the_app(self):
+        sm = self.watched()
+        feed(sm, [self.focus("NPXS20001", self.APP), self.focus(self.APP, "NPXS20001")])
+        self.assertEqual((sm.current_title_id, sm.suspended_title_id), (None, "CUSA90007"))
+
+    def test_game_back_in_front_after_the_app(self):
+        sm = self.watched()
+        feed(sm, [self.focus("NPXS20001", self.APP), self.focus(self.APP, "NPXS20001"),
+                  self.focus("NPXS20001", "CUSA90007")])
+        self.assertEqual((sm.current_title_id, sm.suspended_title_id), ("CUSA90007", None))
+
+    def test_rest_with_the_app_in_front_knows_the_game(self):  # turn on resumes the game
+        sm = self.watched()
+        feed(sm, [self.focus("NPXS20001", self.APP)] + ENTER_REST)
+        self.assertEqual((sm.power_state, sm.suspended_known, sm.suspended_title_id), ("rest", True, "CUSA90007"))
+
+    def test_app_closed_keeps_the_game(self):
+        sm = self.watched()
+        feed(sm, [self.focus("NPXS20001", self.APP), "<118>[SceShellCore] Game Close detected"])
+        self.assertEqual((sm.current_title_id, sm.suspended_title_id), (None, "CUSA90007"))
+
+    def test_another_game_replaces_it(self):
+        sm = self.watched()
+        feed(sm, [self.focus("NPXS20001", self.OTHER_GAME)])
+        self.assertEqual((sm.current_title_id, sm.suspended_title_id), (self.OTHER_GAME, None))
+
+    def test_an_app_alone_is_never_suspended(self):  # nothing for turn on to resume
+        sm = KlogStateMachine(runs_as_game=lambda tid: tid != self.APP)
+        sm.klog_connected = True
+        sm.on_klog_connected(0.0)
+        feed(sm, [KEEPING] + WAKE + [self.focus("NPXS20001", self.APP), self.focus(self.APP, "NPXS20001")]
+             + ENTER_REST)
+        self.assertEqual((sm.suspended_known, sm.suspended_title_id), (True, None))
+
+    # live capture, FW 11.00: the "close application" screen from the home screen / the quick menu; the console kills
+    # the closed title, then NPXS22010 (its dialog helper), then the screen goes back to the home screen
+    def close_screen(self, tid, from_scene="QuickMenuScene : MenuScene"):
+        return [
+            f"<118>[SceShellUI] I/PSM.UI : OnFocusActiveSceneChanged [{from_scene}] -> [ApplicationExitScene : ApplicationExitScene]",
+            "<118>[SceShellUI] I/PSM.UI :      Scene [ApplicationExitScene : ApplicationExitScene] : Alive",
+            f"<118>[SceLncService] KillApp() appId={{0x60002a0e}}, withSuspend={{1}}, forceKill={{0}} killReason={{0}}",
+            f"<118>[SceLncService] Start suspending {tid}",
+            f"<118>[SceLncService] BlockingKill() appId={{0x60002a0e}}, titleId={{{tid}}}, is_coredumpFinished={{0}}, forceKill={{0}}",
+            f"<118>[Syscore App] Kill App : 0x60002a0e {tid}",
+            f"<118>[BGFT] [5140] GameSuspended({tid}, 7)",
+            "<118>[SceLncService] BlockingKill() appId={0x60002b0f}, titleId={NPXS22010}, is_coredumpFinished={0}, forceKill={1}",
+            "<118>[Syscore App] Kill App : 0x60002b0f NPXS22010",
+            "<118>[SceShellUI] I/PSM.UI : OnFocusActiveSceneChanged [ApplicationExitScene : ApplicationExitScene] -> [ContentAreaScene : ContentAreaScene]",
+        ]
+
+    def test_closing_the_app_from_the_home_screen_keeps_the_game(self):
+        sm = self.watched()
+        feed(sm, [self.focus("NPXS20001", self.APP), self.focus(self.APP, "NPXS20001")] + self.close_screen(self.APP))
+        self.assertEqual((sm.current_title_id, sm.suspended_title_id), (None, "CUSA90007"))
+
+    def test_closing_the_game_clears_it(self):  # from inside the game: focus goes home first, then the kill
+        sm = self.watched()
+        lines = self.close_screen("CUSA90007")
+        feed(sm, [self.focus("NPXS20001", "CUSA90007")] + lines[:3] + [self.focus("CUSA90007", "NPXS20001")] + lines[3:])
+        self.assertEqual((sm.current_title_id, sm.suspended_title_id), (None, None))
+
+    def test_closing_the_game_behind_the_app_from_the_home_screen_clears_it(self):
+        sm = self.watched()
+        feed(sm, [self.focus("NPXS20001", self.APP), self.focus(self.APP, "NPXS20001")]
+             + self.close_screen("CUSA90007", "ContentAreaScene : ContentAreaScene"))
+        self.assertEqual(sm.suspended_title_id, None)
+
+    def test_close_screen_left_without_a_kill_keeps_the_game(self):  # live: opened, then left 6 s later
+        sm = self.watched()
+        lines = self.close_screen(self.APP, "ContentAreaScene : ContentAreaScene")
+        feed(sm, lines[:2] + lines[-1:])
+        self.assertEqual(sm.suspended_title_id, "CUSA90007")
+
+    def test_exit_line_without_its_screen_opening_clears_it_as_before(self):  # e.g. HA joined mid-close
+        sm = self.watched()
+        feed(sm, self.close_screen(self.APP)[2:])
+        self.assertEqual(sm.suspended_title_id, None)
+        sm = self.watched()
+        feed(sm, self.close_screen(self.APP)[:6])
+        sm.on_klog_connected(1.0)  # a reconnect forgets the kills it saw
+        feed(sm, self.close_screen(self.APP)[-1:])
+        self.assertEqual(sm.suspended_title_id, None)
+
+    def test_starting_an_app_over_the_game_is_no_close_screen(self):  # [LaunchWaitingSceneBody : ApplicationExitScene]
+        sm = self.watched()
+        feed(sm, [
+            "<118>[SceShellUI] I/PSM.UI : OnFocusActiveSceneChanged [ContentAreaScene : ContentAreaScene] -> [LaunchWaitingSceneBody : ApplicationExitScene]",
+            "<118>[SceLncService] Start suspending CUSA90007",
+            "<118>[BGFT] [5140] GameSuspended(CUSA90007, 2)",
+            "<118>[SceShellUI] I/PSM.UI : OnFocusActiveSceneChanged [LaunchWaitingSceneBody : ApplicationExitScene] -> [ContentAreaScene : ContentAreaScene]",
+            self.focus("NPXS20001", self.APP),
+        ])
+        self.assertEqual((sm.current_title_id, sm.suspended_title_id), (self.APP, "CUSA90007"))
+
+    def test_without_app_db_every_title_is_a_game(self):  # before the first app.db pull, as before
+        sm = KlogStateMachine()
+        feed(sm, WAKE + [GAME_FOCUS, HOME_FOCUS, self.focus("NPXS20001", self.APP)])
+        self.assertIsNone(sm.suspended_title_id)
 
 
 class InstalledNpxsTitleTests(unittest.TestCase):
