@@ -118,12 +118,11 @@ class Machine:
         return {}
 
 
-def make(data, pi_state=None):
+def make(data):
     machine = Machine()
     entry_data = {"game_map": {}, "klog_state_machine": machine, "klog_data": {}}
     e = sensor_mod.PS4CurrentGameSensor(Coordinator(data), Entry())
     e.hass = Hass({const.DOMAIN: {"E1": entry_data}})
-    e._pi_state = pi_state
     return e, machine
 
 
@@ -153,12 +152,10 @@ class CurrentGameStateTests(unittest.TestCase):
         self.assertEqual(e.native_value, "CUSA90003")
         self.assertEqual(e.extra_state_attributes["state_classification"], "game")
 
-    def test_pi_sensor_rest_and_offline(self):
-        for pi, text, cls in (("rest", "Rest Mode", "rest"), ("offline", "Off", "off")):
-            with self.subTest(pi=pi):
-                e, _ = make({"power_state": "on"}, pi_state=pi)
-                self.assertEqual(e.native_value, text)
-                self.assertEqual(e.extra_state_attributes["state_classification"], cls)
+    def test_power_comes_from_klog_only(self):  # no outside entity overrides it
+        e, _ = make({"power_state": "on"})
+        self.assertNotIn("pi_state", e.extra_state_attributes)
+        self.assertNotIn("ps4_state_pi", (COMP / "sensor.py").read_text())
 
     def test_klog_detail_attributes_not_recorded(self):
         e, _ = make({"power_state": "on"})

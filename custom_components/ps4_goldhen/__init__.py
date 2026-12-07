@@ -11,7 +11,6 @@ import re
 import shutil
 import socket
 from collections import deque
-from datetime import timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any, Callable
@@ -36,31 +35,20 @@ from .const import (
     CONF_PS4_HOST,
     CONF_BINLOADER_PORT,
     CONF_FTP_PORT,
-    CONF_RPI_PORT,
     CONF_KLOG_PORT,
     DEFAULT_BINLOADER_PORT,
     DEFAULT_FTP_PORT,
-    DEFAULT_RPI_PORT,
     DEFAULT_KLOG_PORT,
     PAYLOAD_DIR,
     COVER_CACHE_DIR,
-    SENSOR_CURRENT_GAME,
     SENSOR_CPU_TEMP,
     SENSOR_SOC_TEMP,
     SENSOR_TITLE_ID,
     SENSOR_GAME_NAME,
-    SENSOR_GAME_COVER,
-    SENSOR_KLOG_LAST_LINE,
-    SENSOR_SOC_POWER,
-    SENSOR_CPU_POWER,
-    SENSOR_GPU_POWER,
-    SENSOR_TOTAL_POWER,
     SENSOR_FAN_DUTY,
     SENSOR_FW_VERSION,
     SENSOR_HW_MODEL,
-    SENSOR_CONSOLE_ID,
     signal_klog_line,
-    HOME_SCREEN,
     POWER_ON,
     POWER_REST,
     POWER_OFF,
@@ -81,16 +69,9 @@ from .ddp import async_search
 from . import db as ps4_db
 from . import ftp_session
 from .ftp_listing import list_directory
-from .ftp_telemetry import async_fetch_telemetry
 
 _LOGGER = logging.getLogger(__name__)
 
-# long on purpose: every poll is an FTP session, and HA keeps to one at a time per console
-_FTP_POLL_INTERVAL  = timedelta(minutes=10)
-# telemetry poll off — ps4_state.json needs the unfinished PS4State plugin (FTP answers 550: the file isn't there),
-# and every poll would be one more FTP session (about 17,000 a day at 5 s) for nothing.
-_FTP_TELEMETRY_ENABLED = False
-_PS4STATE_JSON_PATH = "/data/GoldHEN/ps4_state.json"
 _FORCE_DB_COOLDOWN  = 300  # s between on-demand app.db pulls for the same unknown title
 _DB_POWER_WAIT      = 30   # s the first app.db pull waits for the power state
 # after a wake the app.db pull (+ covers) waits until the console has been on, someone logged in, this long: the
@@ -114,8 +95,6 @@ _PAYLOAD_ICONS_STATIC_URL = "/api/ps4_goldhen/frontend/payload_icons"
 
 _BUNDLED_PAYLOADS_DIRNAME = "bundled_payloads"
 
-_HOME_SCREEN_STATE  = HOME_SCREEN
-_IDLE_STATE         = "Idle"
 _HOME_SCREEN_APP_ID = "NPXS20001"
 
 _TITLE_ID_RE = re.compile(r"[A-Z]{4}\d{5}")
@@ -560,9 +539,7 @@ class KlogStateMachine:
         return bool(_TITLE_ID_RE.fullmatch(tid)) and tid != _HOME_SCREEN_APP_ID and self._installed(tid)
 
     def snapshot(self) -> dict[str, Any]:
-        state = self.current_title_id if self.current_title_id else _HOME_SCREEN_STATE
         return {
-            SENSOR_CURRENT_GAME:  state,
             SENSOR_TITLE_ID:      self.current_title_id,
             "state_reason":       self.last_reason,
             "state_signal_line":  self.last_signal_line,
@@ -881,7 +858,6 @@ async def _force_db_refresh(
         tid = klog_data.get(SENSOR_TITLE_ID)
         if tid and tid in game_map:
             klog_data[SENSOR_GAME_NAME]  = game_map[tid].get("name")
-            klog_data[SENSOR_GAME_COVER] = game_map[tid].get("cover")
             coordinator.async_set_updated_data(
                 {**(coordinator.data or {}), **klog_data}
             )
@@ -910,13 +886,11 @@ def _parse_klog_line(
 
     klog_data = entry_data["klog_data"]
     klog_data.update(state_machine.snapshot())
-    klog_data[SENSOR_KLOG_LAST_LINE] = line[:300]
 
     tid = klog_data.get(SENSOR_TITLE_ID)
     if tid:
         game_info = entry_data.get("game_map", {}).get(tid, {})
         klog_data[SENSOR_GAME_NAME]  = game_info.get("name")
-        klog_data[SENSOR_GAME_COVER] = game_info.get("cover")
         # game_map empty or title missing — refresh app.db immediately
         # one pull in flight, max one per title per _FORCE_DB_COOLDOWN: klog sends many lines a second,
         # and HA keeps to one FTP session per console
@@ -932,7 +906,6 @@ def _parse_klog_line(
                 )
     else:
         klog_data[SENSOR_GAME_NAME]  = None
-        klog_data[SENSOR_GAME_COVER] = None
 
     # no bus event per klog line: the recorder would store every one
     return state_changed
@@ -961,7 +934,6 @@ def async_apply_ddp_status(hass: HomeAssistant, entry_id: str, reply) -> None:
     tid = klog_data.get(SENSOR_TITLE_ID)
     game_info = entry_data.get("game_map", {}).get(tid, {}) if tid else {}
     klog_data[SENSOR_GAME_NAME]  = game_info.get("name") or (reply.headers.get("running-app-name") if tid else None)
-    klog_data[SENSOR_GAME_COVER] = game_info.get("cover")
     _LOGGER.debug("DDP at connect: power %s, game %s", state_machine.power_state, tid)
     coordinator = entry_data["coordinator"]
     coordinator.async_set_updated_data({**(coordinator.data or {}), **klog_data})
@@ -1336,7 +1308,6 @@ async def _db_refresh_task(
             tid = klog_data.get(SENSOR_TITLE_ID)
             if tid and tid in game_map:
                 klog_data[SENSOR_GAME_NAME]  = game_map[tid].get("name")
-                klog_data[SENSOR_GAME_COVER] = game_map[tid].get("cover")
                 coordinator.async_set_updated_data(
                     {**(coordinator.data or {}), **klog_data}
                 )
@@ -1379,7 +1350,6 @@ async def ws_list_entries(
             "ftp_port":       entry.data.get(CONF_FTP_PORT,       DEFAULT_FTP_PORT),
             "binloader_port": entry.data.get(CONF_BINLOADER_PORT, DEFAULT_BINLOADER_PORT),
             "klog_port":      entry.data.get(CONF_KLOG_PORT,      DEFAULT_KLOG_PORT),
-            "rpi_port":       entry.data.get(CONF_RPI_PORT,       DEFAULT_RPI_PORT),
             # the panel names it before a payload send; None until the console info has a firmware
             "firmware":       _cached_firmware(hass, entry.entry_id),
             # the panel's Wake / Rest button: this entity's turn_on / turn_off, its state for the label
@@ -1409,47 +1379,6 @@ async def ws_list_payloads(
         connection.send_error(msg["id"], "list_error", str(err))
 
 
-# ── FTP JSON poll ──────────────────────────────────────────────────────────────
-
-async def _poll_ftp_json(
-    host: str,
-    ftp_port: int,
-    entry_id: str,
-    hass: HomeAssistant,
-    coordinator: DataUpdateCoordinator,
-) -> dict[str, Any]:
-    entry_data = _ensure_domain_root(hass).get(entry_id, {})
-    if not _FTP_TELEMETRY_ENABLED:  # no FTP session at all
-        existing = dict(entry_data.get("klog_data", {}))
-        existing["ftp_reachable"] = None
-        existing["telemetry_status"] = "disabled"
-        entry_data.setdefault("klog_data", {}).update(ftp_reachable=None, telemetry_status="disabled")
-        return existing
-    async with ftp_session.lock(entry_data):
-        result = await async_fetch_telemetry(host, ftp_port, _PS4STATE_JSON_PATH)
-    # Re-read after awaiting so concurrent klog updates are not overwritten.
-    existing = dict(entry_data.get("klog_data", {}))
-    dynamic_keys = (
-        SENSOR_CPU_TEMP, SENSOR_SOC_TEMP, SENSOR_SOC_POWER,
-        SENSOR_CPU_POWER, SENSOR_GPU_POWER, SENSOR_TOTAL_POWER,
-        SENSOR_FAN_DUTY,
-    )
-    for key in dynamic_keys:
-        existing[key] = result.values.get(key) if result.values is not None else None
-    if result.values is not None:
-        for key in (SENSOR_FW_VERSION, SENSOR_HW_MODEL, SENSOR_CONSOLE_ID):
-            existing[key] = result.values.get(key)
-    existing["ftp_reachable"] = result.ftp_reachable
-    existing["telemetry_status"] = result.status
-    if result.status != "ok":
-        _LOGGER.debug("PS4 telemetry unavailable (%s): %s", host, result.status)
-    root = _ensure_domain_root(hass)
-    if root.get(entry_id) is entry_data:
-        entry_data.setdefault("klog_data", {}).update(existing)
-    return existing
-
-
-
 # ── Config entry setup ─────────────────────────────────────────────────────────
 
 def _migrate_unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> int:
@@ -1470,6 +1399,25 @@ def _migrate_unique_ids(hass: HomeAssistant, entry: ConfigEntry) -> int:
     return moved
 
 
+# entities that older versions (Tech-Morph's 0.9.x, this fork's 1.3.1 and earlier) made and this one doesn't: the
+# Restart button (its restart.bin was never included), and the power, Console ID and FTP status sensors, which read a
+# file only the unfinished PS4State plugin writes. HA would list them as unavailable forever.
+_STALE_ENTITY_KEYS = ("restart", "ftp_status", "soc_power", "cpu_power", "gpu_power", "total_power", "console_id")
+
+
+def _remove_stale_entities(hass: HomeAssistant, entry: ConfigEntry) -> int:
+    """Drop the entry's entities listed in _STALE_ENTITY_KEYS from the entity registry. Returns how many went."""
+    registry = er.async_get(hass)
+    stale = {entity_unique_id(entry, key) for key in _STALE_ENTITY_KEYS}
+    stale |= {f"{DOMAIN}_{entry.data[CONF_PS4_HOST]}_{key}" for key in _STALE_ENTITY_KEYS}  # not migrated yet
+    removed = 0
+    for ent in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if ent.unique_id in stale:
+            registry.async_remove(ent.entity_id)
+            removed += 1
+    return removed
+
+
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Config entry 1.1 → 1.2: the entities' unique IDs move from the console's host to the entry ID."""
     if entry.version > 1:
@@ -1485,8 +1433,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     host           = entry.data[CONF_PS4_HOST]
     binloader_port = entry.data.get(CONF_BINLOADER_PORT, DEFAULT_BINLOADER_PORT)
     ftp_port       = entry.data.get(CONF_FTP_PORT,       DEFAULT_FTP_PORT)
-    rpi_port       = entry.data.get(CONF_RPI_PORT,       DEFAULT_RPI_PORT)
     klog_port      = entry.data.get(CONF_KLOG_PORT,      DEFAULT_KLOG_PORT)
+
+    if removed := _remove_stale_entities(hass, entry):
+        _LOGGER.info("%s: removed %d entities this version no longer has", entry.title, removed)
 
     root          = _ensure_domain_root(hass)
     state_machine = KlogStateMachine(
@@ -1498,7 +1448,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "host":               host,
         "binloader_port":     binloader_port,
         "ftp_port":           ftp_port,
-        "rpi_port":           rpi_port,
         "klog_port":          klog_port,
         "klog_state_machine": state_machine,
         "klog_data": {
@@ -1506,17 +1455,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             SENSOR_CPU_TEMP:       None,
             SENSOR_SOC_TEMP:       None,
             SENSOR_GAME_NAME:      None,
-            SENSOR_GAME_COVER:     None,
-            SENSOR_KLOG_LAST_LINE: None,
-            SENSOR_SOC_POWER:      None,
-            SENSOR_CPU_POWER:      None,
-            SENSOR_GPU_POWER:      None,
-            SENSOR_TOTAL_POWER:    None,
             SENSOR_FAN_DUTY:       None,
             SENSOR_FW_VERSION:     None,
             SENSOR_HW_MODEL:       None,
-            SENSOR_CONSOLE_ID:     None,
-            "ftp_reachable":       False,
         },
         "game_map": {},
         # the cached covers' versions for their URLs (`_cover_versions`), read again after each cover sync
@@ -1524,15 +1465,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "db_wake": asyncio.Event(),  # set when the console wakes (`_watch_wake`)
     }
 
-    async def _poll_update() -> dict[str, Any]:
-        return await _poll_ftp_json(host, ftp_port, entry.entry_id, hass, coordinator)
+    async def _klog_data() -> dict[str, Any]:
+        # no polling: klog, DDP and the payloads push their readings with async_set_updated_data
+        return dict(root[entry.entry_id]["klog_data"])
 
     coordinator = DataUpdateCoordinator(
         hass,
         _LOGGER,
         name=f"{DOMAIN}_{host}",
-        update_method=_poll_update,
-        update_interval=_FTP_POLL_INTERVAL if _FTP_TELEMETRY_ENABLED else None,
+        update_method=_klog_data,
+        update_interval=None,
     )
 
     await coordinator.async_config_entry_first_refresh()

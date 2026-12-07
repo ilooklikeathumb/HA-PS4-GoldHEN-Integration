@@ -12,6 +12,7 @@ import re
 import sys
 import types
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 COMP = ROOT / "custom_components/ps4_goldhen"
@@ -270,6 +271,27 @@ class LineTests(unittest.TestCase):
         self.assertEqual(SAVED[f"{const.DOMAIN}.console_info.E1"], {"model": MODEL, "serial": SERIAL})
         self.assertNotIn(SERIAL, "\n".join(logs.output))  # the serial stays out of the log
 
+    def test_dataclass_device_info_is_not_unpacked(self):
+        # HA's DeviceInfo is a dataclass in newer versions: unpacking it logs a deprecation warning, as_dict() doesn't
+        class DataclassDeviceInfo:
+            def __init__(self, fields):
+                self._fields = fields
+
+            def as_dict(self):
+                return dict(self._fields)
+
+            def keys(self):
+                raise AssertionError("DeviceInfo unpacked: HA warns")
+
+        hass, entry, data = make_hass()
+        asyncio.run(setup(hass, entry))
+        real = console_info.ps4_device_info
+        with patch.object(console_info, "ps4_device_info", lambda e: DataclassDeviceInfo(real(e))):
+            self.assertTrue(console_info.async_handle_line(hass, "E1", LINE))
+        created = REGISTRY.calls[-1]
+        self.assertEqual(created["identifiers"], {(const.DOMAIN, "E1")})
+        self.assertEqual((created["model_id"], created["serial_number"]), ("CUH-7215B", SERIAL))
+
     def test_other_lines_untouched(self):
         hass, entry, data = make_hass()
         asyncio.run(setup(hass, entry))
@@ -291,7 +313,7 @@ class LineTests(unittest.TestCase):
         asyncio.run(setup(hass, entry))
         self.assertEqual(SAVED[key], {"model": MODEL, "serial": SERIAL})
         self.assertNotIn("idps", data["console_info"]["info"])
-        self.assertNotIn(const.SENSOR_CONSOLE_ID, data["coordinator"].data)
+        self.assertNotIn("console_id", data["coordinator"].data)
 
     def test_store_is_private(self):
         hass, entry, data = make_hass()

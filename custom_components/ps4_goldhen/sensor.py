@@ -3,12 +3,11 @@ from __future__ import annotations
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import UnitOfTemperature, UnitOfPower, UnitOfTime
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import UnitOfTemperature, UnitOfTime
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -20,14 +19,9 @@ from .const import (
     SENSOR_SOC_TEMP,
     SENSOR_TITLE_ID,
     SENSOR_GAME_NAME,
-    SENSOR_SOC_POWER,
-    SENSOR_CPU_POWER,
-    SENSOR_GPU_POWER,
-    SENSOR_TOTAL_POWER,
     SENSOR_FAN_DUTY,
     SENSOR_FW_VERSION,
     SENSOR_HW_MODEL,
-    SENSOR_CONSOLE_ID,
     HOME_SCREEN,
     POWER_OFF,
     POWER_REST,
@@ -37,13 +31,9 @@ from . import live_sensors
 from . import play_time
 
 _HOME_SCREEN_STATE = HOME_SCREEN
-_IDLE_STATE        = "Idle"
 _REST_MODE_STATE   = "Rest Mode"
 _OFF_STATE         = "Off"
 _NOT_RESPONDING_STATE = "Not responding"
-
-# optional: if an entity with this ID exists, its `rest` / `offline` state overrides
-_PI_STATE_SENSOR = "sensor.ps4_state_pi"
 
 # Status sensor keys; the words people see are in translations (entity.sensor.status.state)
 STATUS_PLAYING     = "playing"
@@ -51,11 +41,6 @@ STATUS_HOME_SCREEN = "home_screen"
 STATUS_REST        = "rest"
 STATUS_OFF         = "off"
 STATUS_NOT_RESPONDING = "not_responding"
-
-# the PS4State plugin (PS4StateJSON.prx) isn't working yet, so its sensors are created
-# disabled. Flip to True once a working plugin publishes ps4_state.json.
-# CPU / SoC temperature and Fan duty come from the live sensors payload (live_sensors.py).
-_PLUGIN_SENSORS_ENABLED_DEFAULT = False
 
 
 async def async_setup_entry(
@@ -66,19 +51,13 @@ async def async_setup_entry(
     coordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
     async_add_entities(
         [
-            PS4FTPStatusSensor(coordinator, entry),
             PS4CurrentGameSensor(coordinator, entry),
             PS4StatusSensor(coordinator, entry),
             PS4CPUTempSensor(coordinator, entry),
             PS4SoCTempSensor(coordinator, entry),
-            PS4SoCPowerSensor(coordinator, entry),
-            PS4CPUPowerSensor(coordinator, entry),
-            PS4GPUPowerSensor(coordinator, entry),
-            PS4TotalPowerSensor(coordinator, entry),
             PS4FanDutySensor(coordinator, entry),
             PS4FWVersionSensor(coordinator, entry),
             PS4HWModelSensor(coordinator, entry),
-            PS4ConsoleIDSensor(coordinator, entry),
             PS4PlayTimeTodaySensor(entry),
             PS4PlayTimeLast7DaysSensor(entry),
             PS4PlayTimeLast30DaysSensor(entry),
@@ -90,36 +69,6 @@ async def async_setup_entry(
     save_backup.register_platform(hass, entry, "sensor", async_add_entities, lambda: [
         save_backup_entities.PS4SaveBackupStatusSensor(entry), save_backup_entities.PS4LastSaveBackupSensor(entry),
     ])
-
-
-class PS4FTPStatusSensor(CoordinatorEntity, SensorEntity):
-    _attr_has_entity_name = True
-    # off by default: it reads not_polled unless the FTP poll is on
-    _attr_entity_registry_enabled_default = False
-    _attr_name = "FTP status"
-    _attr_icon = "mdi:sony-playstation"
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, coordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = entity_unique_id(entry, "ftp_status")
-        self._attr_device_info = ps4_device_info(entry)
-
-    @property
-    def native_value(self) -> str:
-        data = self.coordinator.data or {}
-        if data.get("telemetry_status") == "disabled":  # poll off, FTP state unknown
-            return "not_polled"
-        return "online" if data.get("ftp_reachable") else "offline"
-
-    @property
-    def extra_state_attributes(self) -> dict:
-        """Expose optional telemetry health independently of FTP status."""
-        return {
-            "telemetry_status": (self.coordinator.data or {}).get(
-                "telemetry_status", "not_polled"
-            )
-        }
 
 
 class PS4CurrentGameSensor(CoordinatorEntity, RestoreEntity, SensorEntity):
@@ -135,7 +84,6 @@ class PS4CurrentGameSensor(CoordinatorEntity, RestoreEntity, SensorEntity):
         self._attr_unique_id = entity_unique_id(entry, "current_game")
         self._attr_device_info = ps4_device_info(entry)
         self._entry_id = entry.entry_id
-        self._pi_state: str | None = None
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -145,23 +93,6 @@ class PS4CurrentGameSensor(CoordinatorEntity, RestoreEntity, SensorEntity):
             _restore_power(self, last.attributes.get("power_state") or {
                 _REST_MODE_STATE: POWER_REST, _OFF_STATE: POWER_OFF
             }.get(last.state))
-        pi = self.hass.states.get(_PI_STATE_SENSOR)
-        if pi:
-            self._pi_state = pi.state
-        self.async_on_remove(
-            async_track_state_change_event(
-                self.hass,
-                [_PI_STATE_SENSOR],
-                self._on_pi_state_change,
-            )
-        )
-
-    @callback
-    def _on_pi_state_change(self, event) -> None:
-        new = event.data.get("new_state")
-        if new:
-            self._pi_state = new.state
-            self.async_write_ha_state()
 
     def _ps4_state(self) -> str:
         data = self.coordinator.data or {}
@@ -175,12 +106,11 @@ class PS4CurrentGameSensor(CoordinatorEntity, RestoreEntity, SensorEntity):
 
     def _power_class(self) -> str | None:
         """"rest" / "off" when the console isn't running, "not_responding" when it's on but silent, else None."""
-        pi = (self._pi_state or "").strip().lower()
         data = self.coordinator.data or {}
         power = data.get("power_state")  # from klog
-        if pi == "rest" or power == POWER_REST:
+        if power == POWER_REST:
             return "rest"
-        if pi == "offline" or power == POWER_OFF:
+        if power == POWER_OFF:
             return "off"
         if data.get("not_responding"):
             return "not_responding"
@@ -210,7 +140,6 @@ class PS4CurrentGameSensor(CoordinatorEntity, RestoreEntity, SensorEntity):
                 self._power_class()
                 or ("home_screen" if val == _HOME_SCREEN_STATE else "game")
             ),
-            "pi_state":          self._pi_state,
             "klog_connected":    data.get("klog_connected", False),
             "power_state":       data.get("power_state"),
             "power_trigger":     data.get("power_trigger"),
@@ -328,82 +257,6 @@ class PS4SoCTempSensor(CoordinatorEntity, SensorEntity):
         return float(temp) if temp is not None else None
 
 
-class PS4SoCPowerSensor(CoordinatorEntity, SensorEntity):
-    _attr_has_entity_name = True
-    _attr_entity_registry_enabled_default = _PLUGIN_SENSORS_ENABLED_DEFAULT
-    _attr_name = "SoC power"
-    _attr_device_class = SensorDeviceClass.POWER
-    _attr_native_unit_of_measurement = UnitOfPower.WATT
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:chip"
-
-    def __init__(self, coordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = entity_unique_id(entry, "soc_power")
-        self._attr_device_info = ps4_device_info(entry)
-
-    @property
-    def native_value(self) -> float | None:
-        return (self.coordinator.data or {}).get(SENSOR_SOC_POWER)
-
-
-class PS4CPUPowerSensor(CoordinatorEntity, SensorEntity):
-    _attr_has_entity_name = True
-    _attr_entity_registry_enabled_default = _PLUGIN_SENSORS_ENABLED_DEFAULT
-    _attr_name = "CPU power"
-    _attr_device_class = SensorDeviceClass.POWER
-    _attr_native_unit_of_measurement = UnitOfPower.WATT
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:cpu-64-bit"
-
-    def __init__(self, coordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = entity_unique_id(entry, "cpu_power")
-        self._attr_device_info = ps4_device_info(entry)
-
-    @property
-    def native_value(self) -> float | None:
-        return (self.coordinator.data or {}).get(SENSOR_CPU_POWER)
-
-
-class PS4GPUPowerSensor(CoordinatorEntity, SensorEntity):
-    _attr_has_entity_name = True
-    _attr_entity_registry_enabled_default = _PLUGIN_SENSORS_ENABLED_DEFAULT
-    _attr_name = "GPU power"
-    _attr_device_class = SensorDeviceClass.POWER
-    _attr_native_unit_of_measurement = UnitOfPower.WATT
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:gpu"
-
-    def __init__(self, coordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = entity_unique_id(entry, "gpu_power")
-        self._attr_device_info = ps4_device_info(entry)
-
-    @property
-    def native_value(self) -> float | None:
-        return (self.coordinator.data or {}).get(SENSOR_GPU_POWER)
-
-
-class PS4TotalPowerSensor(CoordinatorEntity, SensorEntity):
-    _attr_has_entity_name = True
-    _attr_entity_registry_enabled_default = _PLUGIN_SENSORS_ENABLED_DEFAULT
-    _attr_name = "Total power"
-    _attr_device_class = SensorDeviceClass.POWER
-    _attr_native_unit_of_measurement = UnitOfPower.WATT
-    _attr_state_class = SensorStateClass.MEASUREMENT
-    _attr_icon = "mdi:flash"
-
-    def __init__(self, coordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = entity_unique_id(entry, "total_power")
-        self._attr_device_info = ps4_device_info(entry)
-
-    @property
-    def native_value(self) -> float | None:
-        return (self.coordinator.data or {}).get(SENSOR_TOTAL_POWER)
-
-
 class PS4FanDutySensor(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True  # enabled by default (live sensors payload)
     _attr_name = "Fan duty"
@@ -459,25 +312,6 @@ class PS4HWModelSensor(CoordinatorEntity, SensorEntity):
     @property
     def native_value(self) -> str | None:
         return (self.coordinator.data or {}).get(SENSOR_HW_MODEL)
-
-
-class PS4ConsoleIDSensor(CoordinatorEntity, SensorEntity):
-    _attr_has_entity_name = True
-    # no source: a payload only gets a masked IDPS (a placeholder). Only the unfinished PS4State plugin would fill
-    # this.
-    _attr_entity_registry_enabled_default = _PLUGIN_SENSORS_ENABLED_DEFAULT
-    _attr_name = "Console ID"
-    _attr_icon = "mdi:identifier"
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
-
-    def __init__(self, coordinator, entry: ConfigEntry) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = entity_unique_id(entry, "console_id")
-        self._attr_device_info = ps4_device_info(entry)
-
-    @property
-    def native_value(self) -> str | None:
-        return (self.coordinator.data or {}).get(SENSOR_CONSOLE_ID)
 
 
 # ── Play time (play_time.py keeps it; these show it) ────────────────────────────

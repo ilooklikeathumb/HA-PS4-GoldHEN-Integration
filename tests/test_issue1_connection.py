@@ -1,4 +1,4 @@
-"""Loopback FTP and complete-module setup tests; no PS4 access required."""
+"""Complete-module setup + the setup form's TCP probe; no PS4 access required."""
 import asyncio
 import contextlib
 import importlib.util
@@ -47,7 +47,8 @@ def load_integration():
                  async_response=lambda fn: fn, async_register_command=lambda *a: None,
                  ActiveConnection=object)
     device_registry = module("homeassistant.helpers.device_registry", DeviceInfo=dict)
-    entity_registry = module("homeassistant.helpers.entity_registry")
+    entity_registry = module("homeassistant.helpers.entity_registry",
+                             async_get=lambda hass: None, async_entries_for_config_entry=lambda reg, entry_id: [])
     config_entries = module("homeassistant.config_entries", ConfigEntry=object,
                             ConfigFlow=Flow, OptionsFlow=Flow)
     util_dt = module("homeassistant.util.dt")
@@ -104,8 +105,7 @@ def load_integration():
             flow = importlib.util.module_from_spec(flow_spec)
             sys.modules[flow_spec.name] = flow
             flow_spec.loader.exec_module(flow)
-            transport = sys.modules[name + ".ftp_telemetry"]
-            return integration, flow, transport
+            return integration, flow
         finally:
             for key in list(sys.modules):
                 if key == name or key.startswith(name + "."):
@@ -114,175 +114,27 @@ def load_integration():
 
 
 class LocalFTP:
-    def __init__(self, mode="ok", body=b'{"cpu_temp":63}', password=False, multiline=False):
-        self.mode, self.body = mode, body
-        self.password, self.multiline = password, multiline
-        self.tasks, self.writers, self.servers = set(), [], []
-        self.transfer = asyncio.Event()
-        self.commands = []
+    """A loopback listener that only counts connections: setup must open none."""
 
     async def __aenter__(self):
-        self.data_server = await asyncio.start_server(self.data_client, "127.0.0.1", 0)
-        self.control_server = await asyncio.start_server(self.control_client, "127.0.0.1", 0)
-        self.servers = [self.data_server, self.control_server]
-        self.port = self.control_server.sockets[0].getsockname()[1]
-        self.data_port = self.data_server.sockets[0].getsockname()[1]
+        self.connections = 0
+
+        async def accept(reader, writer):
+            self.connections += 1
+            writer.close()
+
+        self.server = await asyncio.start_server(accept, "127.0.0.1", 0)
+        self.port = self.server.sockets[0].getsockname()[1]
         return self
 
     async def __aexit__(self, *exc):
-        for server in self.servers:
-            server.close()
-        for server in self.servers:
-            await server.wait_closed()
-        for writer in self.writers:
-            writer.close()
-        for task in list(self.tasks):
-            task.cancel()
-        await asyncio.gather(*list(self.tasks), return_exceptions=True)
-        for writer in self.writers:
-            with contextlib.suppress(OSError, TimeoutError):
-                await asyncio.wait_for(writer.wait_closed(), 0.2)
-
-    async def data_client(self, reader, writer):
-        task = asyncio.current_task()
-        self.tasks.add(task)
-        self.writers.append(writer)
-        try:
-            await self.transfer.wait()
-            if self.mode in ("missing", "stall"):
-                await reader.read()
-            else:
-                writer.write(self.body)
-                await writer.drain()
-        finally:
-            writer.close()
-            self.tasks.discard(task)
-
-    async def control_client(self, reader, writer):
-        task = asyncio.current_task()
-        self.tasks.add(task)
-        self.writers.append(writer)
-        try:
-            if self.mode == "banner_stall":
-                await reader.read()
-                return
-            writer.write(b"220-test server\r\nhello\r\n220 ready\r\n" if self.multiline else b"220 ready\r\n")
-            await writer.drain()
-            while raw := await reader.readline():
-                command = raw.decode().strip()
-                self.commands.append(command)
-                if command.startswith("USER "):
-                    response = b"331 password\r\n" if self.password else b"230 logged in\r\n"
-                elif command.startswith("PASS "):
-                    response = b"230 logged in\r\n"
-                elif command == "TYPE I":
-                    response = b"200 binary\r\n"
-                elif command == "PASV":
-                    response = f"227 (192,0,2,1,{self.data_port // 256},{self.data_port % 256})\r\n".encode()
-                elif command.startswith("RETR "):
-                    self.transfer.set()
-                    if self.mode == "missing":
-                        response = b"550 file unavailable\r\n"
-                    elif self.mode in ("stall", "completion_stall"):
-                        response = b"150 opening\r\n"
-                    else:
-                        response = b"150 opening\r\n226 complete\r\n"
-                else:
-                    response = b"500 unexpected\r\n"
-                writer.write(response)
-                await writer.drain()
-        finally:
-            writer.close()
-            self.tasks.discard(task)
+        self.server.close()
+        await self.server.wait_closed()
 
 
 class SocketTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.integration, self.flow, self.transport = load_integration()
-
-    async def fetch(self, server):
-        return await asyncio.wait_for(self.transport.async_fetch_telemetry(
-            "127.0.0.1", server.port, "/data/GoldHEN/ps4_state.json",
-            operation_timeout=0.08, total_timeout=0.4), 1)
-
-    async def test_real_socket_missing_file_with_idle_data_connection(self):
-        async with LocalFTP("missing") as server:
-            result = await self.fetch(server)
-            self.assertEqual(result.status, "ftp_550")
-            self.assertTrue(result.ftp_reachable)
-            self.assertIsNone(result.values)
-
-    async def test_real_socket_stalled_data(self):
-        async with LocalFTP("stall") as server:
-            result = await self.fetch(server)
-            self.assertEqual(result.status, "timeout")
-            self.assertTrue(result.ftp_reachable)
-
-    async def test_real_socket_stalled_completion(self):
-        async with LocalFTP("completion_stall") as server:
-            self.assertEqual((await self.fetch(server)).status, "timeout")
-
-    async def test_real_socket_stalled_banner(self):
-        async with LocalFTP("banner_stall") as server:
-            result = await self.fetch(server)
-            self.assertEqual(result.status, "timeout")
-            self.assertFalse(result.ftp_reachable)
-
-    async def test_real_socket_password_multiline_and_untrusted_pasv_host(self):
-        async with LocalFTP(password=True, multiline=True) as server:
-            result = await self.fetch(server)
-            self.assertEqual(result.status, "ok")
-            self.assertEqual(result.values["cpu_temp"], 63)
-            self.assertIn("PASS anonymous@", server.commands)
-
-    async def test_real_socket_invalid_json(self):
-        for body in (b"", b"{", b"[]", b"{}", b"\xff"):
-            with self.subTest(body=body):
-                async with LocalFTP(body=body) as server:
-                    result = await self.fetch(server)
-                    self.assertEqual(result.status, "invalid_json")
-                    self.assertTrue(result.ftp_reachable)
-
-    async def test_deep_json_does_not_escape_first_refresh(self):
-        async with LocalFTP() as server:
-            with patch.object(self.transport.json, "loads", side_effect=RecursionError("nested JSON")):
-                self.assertEqual((await self.fetch(server)).status, "invalid_json")
-
-    async def test_real_socket_cancellation_propagates(self):
-        async with LocalFTP("stall") as server:
-            task = asyncio.create_task(self.transport.async_fetch_telemetry(
-                "127.0.0.1", server.port, "/state.json"))
-            await asyncio.wait_for(server.transfer.wait(), 1)
-            task.cancel()
-            with self.assertRaises(asyncio.CancelledError):
-                await task
-
-    async def test_complete_module_offline_poll_returns_data(self):
-        hass = SimpleNamespace(data={})
-        root = self.integration._ensure_domain_root(hass)
-        root["entry"] = {"klog_data": {"current_game": "CUSA00001", "cpu_temp": 63}}
-        # Telemetry ships off; this covers the poll for when it's switched back on.
-        with patch.object(self.integration, "_FTP_TELEMETRY_ENABLED", True), \
-                patch.object(self.transport.asyncio, "open_connection", side_effect=OSError("offline")):
-            result = await self.integration._poll_ftp_json("ps4.test", 2121, "entry", hass, object())
-        self.assertFalse(result["ftp_reachable"])
-        self.assertEqual(result["telemetry_status"], "connection_error")
-        self.assertIsNone(result["cpu_temp"])
-        self.assertEqual(result["current_game"], "CUSA00001")
-
-    async def test_passive_connection_failure_preserves_authenticated_ftp(self):
-        class Reader:
-            def __init__(self):
-                self.lines = iter([b"220 ready\r\n", b"230 ok\r\n", b"200 binary\r\n", b"227 (0,0,0,0,1,1)\r\n"])
-            async def readline(self):
-                return next(self.lines)
-        writer = SimpleNamespace(write=lambda value: None, drain=AsyncMock(),
-            close=lambda: None, wait_closed=AsyncMock(), get_extra_info=lambda name: ("127.0.0.1", 2121))
-        with patch.object(self.transport.asyncio, "open_connection",
-                side_effect=[(Reader(), writer), OSError("passive refused")]):
-            result = await self.transport.async_fetch_telemetry("ps4.test", 2121, "/state.json")
-        self.assertEqual(result.status, "connection_error")
-        self.assertTrue(result.ftp_reachable)
+        self.integration, self.flow = load_integration()
 
     async def test_tcp_probe_close_is_bounded(self):
         async def never_close():
@@ -317,7 +169,7 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
             tasks.append(name)
             coro.close()
             return SimpleNamespace(done=lambda: True)
-        entry = SimpleNamespace(entry_id="entry", data={"ps4_host": "127.0.0.1", "ftp_port": ftp_port},
+        entry = SimpleNamespace(entry_id="entry", title="PS4", data={"ps4_host": "127.0.0.1", "ftp_port": ftp_port},
             async_create_background_task=background, async_on_unload=lambda callback: None,
             add_update_listener=lambda fn: lambda: None)
         features = ("console_info", "live_sensors", "screenshots", "play_time", "game_session", "save_backup")
@@ -337,29 +189,13 @@ class SocketTests(unittest.IsolatedAsyncioTestCase):
         hass.config_entries.async_forward_entry_setups.assert_awaited_once()
         return hass.data["ps4_goldhen"]["entry"]["coordinator"].data
 
-    async def test_complete_setup_module_telemetry_off_opens_no_ftp(self):
-        async with LocalFTP("ok", b'{"cpu_temp":63}') as server:
-            fetch = AsyncMock()
-            with patch.object(self.integration, "async_fetch_telemetry", fetch):
-                data = await self.setup_entry(server.port)
-        fetch.assert_not_awaited()
-        self.assertEqual(server.commands, [])
-        self.assertEqual(data["telemetry_status"], "disabled")
-        self.assertIsNone(data["ftp_reachable"])
-
-    async def test_complete_setup_module_with_telemetry_on(self):
-        for mode, body, status in (("missing", b"", "ftp_550"), ("stall", b"", "timeout"),
-                                  ("ok", b"{", "invalid_json"), ("ok", b'{"cpu_temp":63}', "ok")):
-            with self.subTest(mode=mode, status=status):
-                async with LocalFTP(mode, body) as server:
-                    async def bounded_fetch(*args):
-                        return await self.transport.async_fetch_telemetry(*args, operation_timeout=0.08, total_timeout=0.4)
-                    with patch.object(self.integration, "_FTP_TELEMETRY_ENABLED", True), \
-                            patch.object(self.integration, "async_fetch_telemetry", bounded_fetch):
-                        data = await self.setup_entry(server.port)
-                    self.assertEqual(data["telemetry_status"], status)
-                    self.assertTrue(data["ftp_reachable"])
-
+    async def test_complete_setup_module_opens_no_ftp(self):
+        async with LocalFTP() as server:
+            data = await self.setup_entry(server.port)
+        self.assertEqual(server.connections, 0, "setup itself opens no FTP session")
+        self.assertEqual(data["power_state"], None)
+        self.assertNotIn("telemetry_status", data)
+        self.assertNotIn("ftp_reachable", data)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -47,13 +47,15 @@ Every entity and panel tab in detail: [Using it](docs/USAGE.md).
 
 ## Install
 
-### HACS (custom repository)
+### Marketplace or HACS (custom repository)
 
-[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ilooklikeathumb&repository=HA-PS4-GoldHEN-Integration&category=integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ilooklikeathumb&repository=HA-PS4-GoldHEN-Integration&category=integration)
 
-1. Click the button above, or add it by hand: HACS → ⋮ → **Custom repositories** → paste this repository's URL, type
+1. Click the button above: it opens the Marketplace on Home Assistant 2026.11 and newer, HACS on older versions.
+   In HACS you can also add it by hand: ⋮ → **Custom repositories** → paste this repository's URL, type
    **Integration** → Add.
-2. Download **PS4 GoldHEN**, then restart Home Assistant.
+2. Download **PS4 GoldHEN**. HACS needs a restart of Home Assistant afterwards; the Marketplace loads a first install
+   without one.
 
 ### Manual
 
@@ -61,11 +63,15 @@ Copy `custom_components/ps4_goldhen` into your HA config's `custom_components` f
 
 ### Coming from Tech-Morph's version
 
-Both use the domain `ps4_goldhen`, so this one replaces Tech-Morph's in place.
-- Your config entry and entity IDs carry over.
-- 0.9.0's FTP Status, power and Console ID sensors stop getting data, and its Restart button shows as unavailable.
-  Disable or delete them on the device page.
-- If the entry won't load, delete it and add the console again.
+Both use the domain `ps4_goldhen`, so only one of them can be installed.
+- **Marketplace (Home Assistant 2026.11 and newer):** the Marketplace won't install this one while Tech-Morph's is
+  installed, and won't uninstall Tech-Morph's while a console is set up with it. So: delete your PS4 GoldHEN entries
+  (Settings → Devices & services), uninstall Tech-Morph's in the Marketplace, install this one, restart if Home
+  Assistant asks, then [add the console](#add-a-console) again (and [pair it](#pair-for-wake-from-rest-optional) again for wake from rest).
+- **HACS or a manual copy:** this one replaces Tech-Morph's in place. Your config entry and entity IDs carry over; if
+  the entry won't load, delete it and add the console again.
+- Tech-Morph's FTP Status, power and Console ID sensors and its Restart button are removed at the first start: they
+  need a plugin that isn't finished, or a payload that isn't included.
 
 ## Add a console
 

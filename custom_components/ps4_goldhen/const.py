@@ -6,7 +6,6 @@ DOMAIN = "ps4_goldhen"
 CONF_PS4_HOST       = "ps4_host"
 CONF_BINLOADER_PORT = "binloader_port"
 CONF_FTP_PORT       = "ftp_port"
-CONF_RPI_PORT       = "rpi_port"
 CONF_KLOG_PORT      = "klog_port"
 CONF_CONSOLE_NAME   = "console_name"  # the console's own name at setup (DDP host-name): the device's default name
 # options — wake the console (media_player turn_on)
@@ -21,7 +20,6 @@ CONF_PIN            = "pin"          # Pair form field only, never stored
 DEFAULT_PS4_HOST        = "192.168.x.x"
 DEFAULT_BINLOADER_PORT  = 9090
 DEFAULT_FTP_PORT        = 2121
-DEFAULT_RPI_PORT        = 12800
 DEFAULT_KLOG_PORT       = 3232
 
 # — Directory layout (/config/ps4/) —————————————————————————————————————————
@@ -34,26 +32,14 @@ TCP_PROBE_TIMEOUT = 3.0
 PLATFORMS: list[str] = ["sensor", "button", "image", "media_player", "switch", "number"]
 
 # — Sensor data keys ————————————————————————————————————————————————————————
-SENSOR_CURRENT_GAME   = "current_game"
 SENSOR_CPU_TEMP       = "cpu_temp"
 SENSOR_SOC_TEMP       = "soc_temp"
 SENSOR_TITLE_ID       = "title_id"
 SENSOR_GAME_NAME      = "game_name"
-SENSOR_GAME_COVER     = "cover"
-SENSOR_KLOG_LAST_LINE = "klog_last_line"
-
-# — Power sensor keys (watts from PS4StateJSON) —————————————————————————————
-SENSOR_SOC_POWER   = "soc_power_w"
-SENSOR_CPU_POWER   = "cpu_power_w"
-SENSOR_GPU_POWER   = "gpu_power_w"
-SENSOR_TOTAL_POWER = "total_power_w"
-
-# — New PS4StateJSON v14 keys ————————————————————————————————————————————————
 SENSOR_FAN_DUTY   = "fan_duty"
 SENSOR_FAN_THRESHOLD = "fan_threshold"  # °C the fan works to hold (live sensors payload's `thr`)
 SENSOR_FW_VERSION = "fw_version"
 SENSOR_HW_MODEL   = "hw_model"
-SENSOR_CONSOLE_ID = "console_id"
 
 HOME_SCREEN     = "PlayStation Home Screen"
 

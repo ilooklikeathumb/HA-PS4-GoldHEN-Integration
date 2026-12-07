@@ -1,4 +1,4 @@
-"""Every entity joins the PS4 device; plugin sensors and payload buttons start disabled.
+"""Every entity joins the PS4 device; the Rest mode button starts disabled.
 
 AST checks only — no HA install needed.
 """
@@ -9,20 +9,13 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 COMP = ROOT / "custom_components/ps4_goldhen"
 
-# Sourced from PS4StateJSON.prx, which isn't working yet (README, plugin/README.md)
-PLUGIN_SENSORS = {
-    "PS4SoCPowerSensor", "PS4CPUPowerSensor", "PS4GPUPowerSensor", "PS4TotalPowerSensor",
-    "PS4ConsoleIDSensor",  # a payload only gets a masked IDPS, so still plugin-only
-}
 # fed by our live sensors payload now, enabled by default (unavailable without a current reading)
 LIVE_SENSORS = {"PS4CPUTempSensor", "PS4SoCTempSensor", "PS4FanDutySensor"}
 # DDP + the console-info payload; on by default
 CONSOLE_INFO_SENSORS = {"PS4FWVersionSensor", "PS4HWModelSensor"}
-# works, but off by default: reads not_polled unless the FTP poll is on
-QUIET_SENSORS = {"PS4FTPStatusSensor"}
 # Rest mode works but stays off by default (the media player is the main control)
 PAYLOAD_BUTTONS = {"PS4StandbyButton"}
-# klog-backed (works) + FTP connection health + cover art + power / wake
+# klog-backed (works) + cover art + power / wake
 # + Read console info + Live temperatures switch + Close game
 WORKING = {"PS4CurrentGameSensor", "PS4StatusSensor", "PS4GameCoverImage", "PS4MediaPlayer", "PS4ConsoleInfoButton",
            "PS4LiveSensorsSwitch", "PS4CloseGameButton",
@@ -98,7 +91,7 @@ def enabled_default(name: str):
 class DeviceInfoTests(unittest.TestCase):
     def test_entity_inventory_matches(self):
         # A new entity class must be sorted into one of the groups above
-        self.assertEqual(set(ALL), PLUGIN_SENSORS | QUIET_SENSORS | PAYLOAD_BUTTONS | WORKING | SCREENSHOT_ENTITIES
+        self.assertEqual(set(ALL), PAYLOAD_BUTTONS | WORKING | SCREENSHOT_ENTITIES
                          | PLAY_TIME_SENSORS)
 
     def test_every_entity_joins_the_device(self):
@@ -126,8 +119,8 @@ class DeviceInfoTests(unittest.TestCase):
         self.assertIn('return f"{DOMAIN}_{entry.entry_id}_{key}"', entity_py)
         self.assertIn('return entity_unique_id(entry, "media_player")', entity_py)
 
-    def test_plugin_sensors_and_payload_buttons_disabled_by_default(self):
-        for name in PLUGIN_SENSORS | QUIET_SENSORS | PAYLOAD_BUTTONS:
+    def test_payload_buttons_disabled_by_default(self):
+        for name in PAYLOAD_BUTTONS:
             with self.subTest(entity=name):
                 self.assertIs(enabled_default(name), False)
 
@@ -135,10 +128,6 @@ class DeviceInfoTests(unittest.TestCase):
         for name in WORKING | SCREENSHOT_ENTITIES | PLAY_TIME_SENSORS:
             with self.subTest(entity=name):
                 self.assertIn(enabled_default(name), (None, True))
-
-    def test_ftp_status_is_diagnostic(self):
-        value = class_attrs(SENSORS["PS4FTPStatusSensor"])["_attr_entity_category"]
-        self.assertEqual(ast.unparse(value), "EntityCategory.DIAGNOSTIC")
 
     def test_current_game_shows_icon_not_cover(self):
         # the cover lives in image.ps4_game_cover; Current game keeps mdi:sony-playstation

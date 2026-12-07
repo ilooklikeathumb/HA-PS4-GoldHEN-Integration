@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.4.0
+
+### Changed
+
+- **Installs come from the release's `ps4_goldhen.zip`** in HACS and the Marketplace (`zip_release` in `hacs.json`).
+- **The README covers the Marketplace** (Home Assistant 2026.11 and newer): the install button opens it, and
+  switching from Tech-Morph's version there means deleting the entries and uninstalling that one first.
+
+### Removed
+
+- **The PS4State plugin sensors and the Restart button.** SoC / CPU / GPU / Total power, Console ID and FTP status
+  only read a file that the unfinished PS4StateJSON plugin writes, so they never had a value; the Restart button sent
+  a `restart.bin` payload that was never included. HA removes these entities from the device page at the first start, from this fork's earlier
+  versions and from Tech-Morph's.
+- **The `sensor.ps4_state_pi` override.** Current game no longer reads an outside entity with that ID for rest / off;
+  the console's own log decides, as for Status and the media player. Its `pi_state` attribute is gone.
+- **The FTP telemetry poll** (it was off) and the unused `rpi_port` setting.
+
+### Fixed
+
+- **No "Future exception was never retrieved" error after a cancelled cover request.** When HA gave up on a cover
+  while its FTP connection was still waiting for the console, the connection's later failure was logged as an error
+  with a traceback. It's now a debug line.
+- **No `DeviceInfo` deprecation warning on HA 2026.12.** Writing the console's model, firmware and serial to the
+  device page no longer unpacks a `DeviceInfo`, which HA 2026.12 reports and HA 2027.12 will refuse.
+
 ## 1.3.1
 
 ### Added

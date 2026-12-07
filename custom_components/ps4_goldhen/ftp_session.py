@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import ftplib
+import logging
 from typing import Any, Callable
 
 from homeassistant.core import HomeAssistant
@@ -18,6 +19,8 @@ from . import capture_files as cf
 from .const import DOMAIN, POWER_OFF, POWER_REST
 
 FTP_BUSY_WAIT = 60  # s a panel action waits for the lock before it gives up
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class FTPBusy(Exception):
@@ -38,6 +41,17 @@ def check_awake(data: dict[str, Any]) -> None:
 def lock(data: dict[str, Any]) -> asyncio.Lock:
     """The console's FTP lock (`data` = the entry's hass.data)."""
     return data.setdefault("ftp_lock", asyncio.Lock())
+
+
+def _end_orphaned(job: asyncio.Future, ftp_lock: asyncio.Lock) -> None:
+    """A cancelled caller's FTP thread ended: release the lock and read the outcome, since no caller will.
+
+    An unread exception is logged by asyncio as "Future exception was never retrieved" (e.g. a cancelled cover request
+    whose FTP connect then timed out).
+    """
+    ftp_lock.release()
+    if not job.cancelled() and (err := job.exception()) is not None:
+        _LOGGER.debug("FTP session ended after its caller was cancelled: %r", err)
 
 
 async def run(hass: HomeAssistant, data: dict[str, Any], func: Callable[..., Any], *args: Any,
@@ -63,7 +77,7 @@ async def run(hass: HomeAssistant, data: dict[str, Any], func: Callable[..., Any
     try:
         result = await asyncio.shield(job)
     except asyncio.CancelledError:
-        job.add_done_callback(lambda _job: ftp_lock.release())  # the FTP thread runs on: release when it ends
+        job.add_done_callback(lambda _job: _end_orphaned(_job, ftp_lock))  # the FTP thread runs on
         raise
     except BaseException:
         ftp_lock.release()

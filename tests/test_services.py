@@ -17,7 +17,7 @@ CONSOLES = [{"ps4_host": "192.0.2.1", "binloader_port": 9090}, {"ps4_host": "192
 
 class ServicesTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.integration, _flow, _transport = load_integration()
+        self.integration, _flow = load_integration()
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.payloads = os.path.join(self.tmp.name, "payloads")

@@ -42,8 +42,8 @@ DDP 987 (setup, each klog connect, stale + frozen checks) ─► KlogStateMachin
   no-replies in a row set `not_responding` (Status Not responding, media player unknown, no game in focus for play
   time). Klog data, a DDP reply, a new klog connection or rest / off clear it; `620` sets rest. A DDP send error
   (HA's own network) is neither a reply nor a miss.
-- **No polling.** The listener pushes data with `coordinator.async_set_updated_data`. The coordinator's FTP poll
-  (upstream's telemetry for its unfinished PS4StateJSON plugin) is off (`_FTP_TELEMETRY_ENABLED = False`).
+- **No polling.** The listener pushes data with `coordinator.async_set_updated_data`; the coordinator has no update
+  interval and opens no connection of its own.
 - **Payload lines** (`ps4_goldhen console-info:`, `ps4_goldhen sensors:`, `ps4_goldhen fan:`) are claimed by
   `console_info` / `live_sensors` before anything else, so the serial and the 30 s sensor lines never reach the panel,
   the state machine or the recorder.
@@ -52,11 +52,11 @@ DDP 987 (setup, each klog connect, stale + frozen checks) ─► KlogStateMachin
 
 | File | Job |
 |---|---|
-| `__init__.py` | Entry migration (1.1 → 1.2: host-based unique IDs to the entry's), setup / unload, klog listener + `KlogStateMachine`, app.db refresh task, panel + static paths, FTP download / upload views, `send_payload` + `close_title` services |
+| `__init__.py` | Entry migration (1.1 → 1.2: host-based unique IDs to the entry's), stale entity removal, setup / unload, klog listener + `KlogStateMachine`, app.db refresh task, panel + static paths, FTP download / upload views, `send_payload` + `close_title` services |
 | `config_flow.py` | Setup (host, FTP check), wake / pair menu, options (connection and wake settings, pairing), DHCP IP follow |
 | `entity.py` | One device per config entry; every entity's unique ID (`entity_unique_id`, by entry ID, so an IP change keeps the entities) |
 | `media_player.py` | State, game + cover, turn on (DDP wake or wake entity, then sign-in), turn off (rest), games + apps list + launch |
-| `sensor.py` | Status, Current game, FTP status, play time sensors, temperatures, the disabled plugin sensors |
+| `sensor.py` | Status, Current game, play time sensors, temperatures, fan duty, firmware version, hardware model |
 | `image.py`, `button.py`, `switch.py`, `number.py` | Game cover; Rest mode, Read console info, Close application; Live temperatures, Fan control; Fan target temperature |
 | `ddp.py` | DDP `SRCH` (status, firmware, MAC, title) and `WAKEUP` |
 | `rest.py` | Rest mode + `async_payload_preflight`, the checks before any of the integration's own payloads |
@@ -70,7 +70,6 @@ DDP 987 (setup, each klog connect, stale + frozen checks) ─► KlogStateMachin
 | `db.py` | app.db pull, per-console cache, game map + title list (games and installed apps) |
 | `ftp_session.py`, `ftp_listing.py`, `payload_target.py`, `dynamic_entities.py` | Per-console FTP lock; MLSD / LIST listings; which console a `send_payload` call goes to; entities that come and go with a setting |
 | `websocket.py` | FTP tab commands, Klog tab subscription |
-| `ftp_telemetry.py` | Upstream's telemetry poll for its PS4State plugin (unfinished); off |
 | `games.py` | Content tab commands: the cover list and one game's page (reads what the modules above hold, no PS4 call) |
 | `frontend/ps4-goldhen-panel.js` | The sidebar panel (Content, Saves, Screenshots, Play time, FTP, Payloads, Klog) |
 | `*_payload/` | The integration's own ELFs, each with a README (source, SHA256, license) |

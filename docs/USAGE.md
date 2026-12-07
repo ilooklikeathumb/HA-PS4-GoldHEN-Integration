@@ -22,8 +22,6 @@ Per console, on its device page:
 | Latest screenshot, Sync latest screenshot | Appear when the Screenshots tab is on for that console. |
 | Rest mode (button) | Disabled by default; the media player's Turn off does the same. |
 | Firmware version, Hardware model | Diagnostic. |
-| FTP status | Diagnostic, disabled by default. Always reads `not_polled`: the FTP poll it reports on is off. |
-| SoC / CPU / GPU / Total power, Console ID | Disabled, and stay empty: they need Tech-Morph's PS4StateJSON plugin, which isn't finished and isn't included. Don't install it. |
 
 **Fan target:** the slider goes from 50 °C up to your model's factory target, so HA never holds the console hotter
 than it left the factory: 83 °C on the later Pros (CUH-72xx), 79 °C on the first Pros (CUH-70xx / 71xx), 80 °C on

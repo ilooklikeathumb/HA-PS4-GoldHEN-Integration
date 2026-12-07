@@ -114,8 +114,12 @@ def async_apply(hass: HomeAssistant, entry: ConfigEntry) -> None:
     data = hass.data[DOMAIN][entry.entry_id]
     info = data["console_info"]["info"]
     registry = dr.async_get(hass)
+    base = ps4_device_info(entry)
+    # Since HA 2026.12 DeviceInfo is a dataclass: unpacking it is deprecated (gone in 2027.12), as_dict() gives the set
+    # fields. Before that it's a plain dict.
+    base_fields = base.as_dict() if hasattr(base, "as_dict") else dict(base)
     device = registry.async_get_or_create(
-        config_entry_id=entry.entry_id, **ps4_device_info(entry), **device_fields(info)
+        config_entry_id=entry.entry_id, **base_fields, **device_fields(info)
     )
     if info.get("mac"):
         # get_or_create only adds connections. After a console swap (new host, new MAC) the old MAC has to go, or a

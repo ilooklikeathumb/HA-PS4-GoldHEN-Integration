@@ -2,6 +2,7 @@
 cancelled caller keeps the lock until its FTP thread ends. No PS4 access required."""
 import asyncio
 import contextlib
+import gc
 import importlib.util
 from pathlib import Path
 import sys
@@ -96,6 +97,36 @@ class FTPLockTests(unittest.IsolatedAsyncioTestCase):
                 break
             await asyncio.sleep(0.01)
         self.assertFalse(fs.lock(data).locked(), "released when the thread ended")
+
+    async def test_cancelled_caller_whose_thread_then_fails_logs_no_unretrieved_exception(self):
+        # A cover request is cancelled, then its FTP connect times out.
+        loop = asyncio.get_running_loop()
+        reported = []
+        loop.set_exception_handler(lambda _loop, context: reported.append(context))
+        data = {}
+        thread_may_end = threading.Event()
+
+        def connect_times_out():
+            thread_may_end.wait(5)
+            raise TimeoutError("timed out")
+
+        task = asyncio.create_task(fs.run(Hass(), data, connect_times_out))
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        del task
+        with self.assertLogs(fs.__name__, "DEBUG") as logs:
+            thread_may_end.set()
+            for _ in range(100):
+                if not fs.lock(data).locked():
+                    break
+                await asyncio.sleep(0.01)
+        self.assertFalse(fs.lock(data).locked(), "released when the thread ended")
+        self.assertIn("timed out", logs.output[0])
+        gc.collect()  # an unread exception is reported when its future is collected
+        await asyncio.sleep(0)
+        self.assertEqual([c.get("message") for c in reported], [], "no 'Future exception was never retrieved'")
 
     async def test_failure_releases_the_lock(self):
         data = {}

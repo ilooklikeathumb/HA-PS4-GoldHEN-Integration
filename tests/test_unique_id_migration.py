@@ -46,6 +46,9 @@ class EntityRegistry:
         assert self.async_get_entity_id(self.entities[entity_id].domain, DOMAIN, new_unique_id) is None  # HA raises
         self.entities[entity_id].unique_id = new_unique_id
 
+    def async_remove(self, entity_id):
+        del self.entities[entity_id]
+
     def ids(self):
         return {e.entity_id: e.unique_id for e in self.entities.values()}
 
@@ -69,7 +72,10 @@ def make(rows):
     )
     ns = load_functions(COMP / "entity.py", ("entity_unique_id",), {"DOMAIN": DOMAIN, "ConfigEntry": object})
     ns.update(er=er, CONF_PS4_HOST="ps4_host", HomeAssistant=object, _LOGGER=logging.getLogger("migration-test"))
-    load_functions(COMP / "__init__.py", ("_migrate_unique_ids", "async_migrate_entry"), ns)
+    load_functions(COMP / "__init__.py", ("_migrate_unique_ids", "async_migrate_entry", "_remove_stale_entities"), ns)
+    stale = next(n for n in ast.parse((COMP / "__init__.py").read_text()).body
+                 if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "_STALE_ENTITY_KEYS")
+    exec(compile(ast.Module(body=[stale], type_ignores=[]), "__init__.py", "exec"), ns)
     hass = SimpleNamespace(config_entries=ConfigEntries())
     return registry, hass, ns
 
@@ -169,7 +175,7 @@ class KeyTests(unittest.TestCase):
                 if isinstance(cls, ast.ClassDef) and any(getattr(b, "id", "") == "_PlayTimeSensor" for b in cls.bases):
                     keys += [s.value.value for s in cls.body if isinstance(s, ast.Assign)
                              and any(getattr(t, "id", "") == "_attr_translation_key" for t in s.targets)]
-        self.assertGreater(len(keys), 25)
+        self.assertGreater(len(keys), 20)
         self.assertEqual(sorted(k for k in set(keys) if keys.count(k) > 1), [])
 
 
@@ -201,6 +207,47 @@ class MigrateEntryTests(unittest.TestCase):
         attrs = {t.id: ast.literal_eval(s.value) for s in flow.body if isinstance(s, ast.Assign)
                  for t in s.targets if isinstance(t, ast.Name) and t.id in ("VERSION", "MINOR_VERSION")}
         self.assertEqual(attrs, {"VERSION": 1, "MINOR_VERSION": 2})
+
+
+class StaleEntityTests(unittest.TestCase):
+    """Setup drops the entities this version no longer makes (upstream's plugin sensors + Restart button)."""
+
+    ROWS = [
+        ("sensor.ps4_ftp_status", "ps4_goldhen_E1_ftp_status", "E1"),
+        ("button.ps4_restart", "ps4_goldhen_E1_restart", "E1"),
+        ("sensor.ps4_soc_power", "ps4_goldhen_E1_soc_power", "E1"),
+        ("sensor.ps4_cpu_power", "ps4_goldhen_E1_cpu_power", "E1"),
+        ("sensor.ps4_gpu_power", "ps4_goldhen_E1_gpu_power", "E1"),
+        ("sensor.ps4_total_power", "ps4_goldhen_E1_total_power", "E1"),
+        ("sensor.ps4_console_id", "ps4_goldhen_192.0.2.40_console_id", "E1"),  # left unmigrated (an ID clash)
+        ("sensor.ps4_status", "ps4_goldhen_E1_status", "E1"),
+        ("sensor.ps4_firmware_version", "ps4_goldhen_E1_fw_version", "E1"),
+        ("sensor.ps4_hardware_model", "ps4_goldhen_E1_hw_model", "E1"),
+        ("sensor.ps4_cpu_temperature", "ps4_goldhen_E1_cpu_temp", "E1"),
+        ("sensor.ps4_fan_duty", "ps4_goldhen_E1_fan_duty", "E1"),
+        ("sensor.ps4_pro_soc_power", "ps4_goldhen_E2_soc_power", "E2"),  # another console's entry
+    ]
+
+    def test_only_the_stale_entities_of_this_entry_go(self):
+        registry, hass, ns = make(self.ROWS)
+        self.assertEqual(ns["_remove_stale_entities"](hass, entry()), 7)
+        self.assertEqual(set(registry.ids()), {
+            "sensor.ps4_status", "sensor.ps4_firmware_version", "sensor.ps4_hardware_model",
+            "sensor.ps4_cpu_temperature", "sensor.ps4_fan_duty", "sensor.ps4_pro_soc_power",
+        })
+
+    def test_nothing_stale_removes_nothing(self):
+        registry, hass, ns = make(ROWS_1_1)
+        before = registry.ids()
+        self.assertEqual(ns["_remove_stale_entities"](hass, entry()), 0)
+        self.assertEqual(registry.ids(), before)
+
+    def test_no_current_entity_is_on_the_stale_list(self):
+        source = "".join(p.read_text() for p in COMP.glob("*.py") if p.name != "__init__.py")
+        _, _, ns = make([])
+        for key in ns["_STALE_ENTITY_KEYS"]:
+            with self.subTest(key=key):
+                self.assertNotIn(f'entity_unique_id(entry, "{key}")', source)
 
 
 if __name__ == "__main__":
