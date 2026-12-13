@@ -49,7 +49,7 @@ Every entity and panel tab in detail: [Using it](docs/USAGE.md).
 
 ### Marketplace or HACS (custom repository)
 
-[![Open your Home Assistant instance and open this repository in the Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ilooklikeathumb&repository=HA-PS4-GoldHEN-Integration&category=integration)
+[![Open your Home Assistant instance and open this repository in the Marketplace or HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=ilooklikeathumb&repository=ha-ps4-goldhen&category=integration)
 
 1. Click the button above: it opens the Marketplace on Home Assistant 2026.11 and newer, HACS on older versions.
    In HACS you can also add it by hand: ⋮ → **Custom repositories** → paste this repository's URL, type

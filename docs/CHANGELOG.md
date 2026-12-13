@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **The repository is now `ilooklikeathumb/ha-ps4-goldhen`.** The old address redirects, and the integration's domain stays `ps4_goldhen`, so existing setups keep working.
+
 ## 1.4.0
 
 ### Changed

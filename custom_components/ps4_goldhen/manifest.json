@@ -5,10 +5,10 @@
   "config_flow": true,
   "dependencies": ["http", "frontend"],
   "dhcp": [{"registered_devices": true}],
-  "documentation": "https://github.com/ilooklikeathumb/HA-PS4-GoldHEN-Integration",
+  "documentation": "https://github.com/ilooklikeathumb/ha-ps4-goldhen",
   "integration_type": "hub",
   "iot_class": "local_push",
-  "issue_tracker": "https://github.com/ilooklikeathumb/HA-PS4-GoldHEN-Integration/issues",
+  "issue_tracker": "https://github.com/ilooklikeathumb/ha-ps4-goldhen/issues",
   "requirements": [],
   "version": "1.4.0"
 }
