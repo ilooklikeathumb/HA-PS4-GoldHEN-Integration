@@ -549,7 +549,7 @@ class ButtonReadTests(unittest.TestCase):
 
 
 class PayloadFileTests(unittest.TestCase):
-    def test_payload_is_shipped_and_kept_out_of_the_panel_list(self):
+    def test_payload_is_shipped(self):
         data = console_info.INFO_PAYLOAD.read_bytes()
         self.assertEqual(data[:4], b"\x7fELF")
         for needed in (b"sceKernelGetHwModelName", b"sceKernelGetHwSerialNumber", b"libkernel_sys.sprx",
@@ -557,7 +557,6 @@ class PayloadFileTests(unittest.TestCase):
             with self.subTest(needed=needed):
                 self.assertIn(needed, data)
         self.assertNotIn(b"sceKernelGetIdPs", data)
-        self.assertFalse((COMP / "bundled_payloads" / console_info.INFO_PAYLOAD.name).exists())
 
     def test_source_prints_the_parsed_format(self):
         src = (ROOT / "payload_src/console-info/main.c").read_text()

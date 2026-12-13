@@ -89,11 +89,8 @@ _PANEL_SIDEBAR_ICON   = "mdi:sony-playstation"
 _PANEL_WEBCOMPONENT   = "ps4-goldhen-panel"
 
 _JS_STATIC_URL            = "/api/ps4_goldhen/frontend/ps4-goldhen-panel.js"
-_JS_MODULE_URL            = f"{_JS_STATIC_URL}?v=1.3.1"  # cache bust: change it with every panel change
+_JS_MODULE_URL            = f"{_JS_STATIC_URL}?v=1.5.0"  # cache bust: change it with every panel change
 _LOGO_STATIC_URL          = "/api/ps4_goldhen/frontend/goldhen_logo.png"
-_PAYLOAD_ICONS_STATIC_URL = "/api/ps4_goldhen/frontend/payload_icons"
-
-_BUNDLED_PAYLOADS_DIRNAME = "bundled_payloads"
 
 _HOME_SCREEN_APP_ID = "NPXS20001"
 
@@ -185,7 +182,6 @@ def _ensure_domain_root(hass: HomeAssistant) -> dict[str, Any]:
     g.setdefault("panel_registered",           False)
     g.setdefault("frontend_registered",        False)
     g.setdefault("ws_registered",              False)
-    g.setdefault("bundled_payloads_installed", False)
     g.setdefault("http_views_registered",      False)
     g.setdefault("shared_covers_dropped",      False)
     return root
@@ -193,24 +189,6 @@ def _ensure_domain_root(hass: HomeAssistant) -> dict[str, Any]:
 
 def _global(hass: HomeAssistant) -> dict[str, Any]:
     return _ensure_domain_root(hass)["_global"]
-
-
-def _copy_bundled_payloads_to_config() -> int:
-    src_dir = Path(__file__).parent / _BUNDLED_PAYLOADS_DIRNAME
-    dst_dir = Path(PAYLOAD_DIR)
-    if not src_dir.exists() or not src_dir.is_dir():
-        return 0
-    dst_dir.mkdir(parents=True, exist_ok=True)
-    copied = 0
-    for p in sorted(src_dir.iterdir()):
-        if not p.is_file() or p.suffix.lower() not in (".bin", ".elf"):
-            continue
-        dst = dst_dir / p.name
-        if dst.exists():
-            continue
-        shutil.copy2(str(p), str(dst))
-        copied += 1
-    return copied
 
 
 def _list_payloads_blocking(payload_dir: str) -> list[str]:
@@ -228,12 +206,6 @@ def _list_payloads_blocking(payload_dir: str) -> list[str]:
 async def _register_frontend_and_panel_once(hass: HomeAssistant) -> None:
     g = _global(hass)
     if not g["frontend_registered"]:
-        payload_icons_dir = hass.config.path(
-            f"custom_components/{DOMAIN}/frontend/payload_icons"
-        )
-        await hass.async_add_executor_job(
-            partial(os.makedirs, payload_icons_dir, exist_ok=True)
-        )
         await hass.http.async_register_static_paths(
             [
                 StaticPathConfig(
@@ -248,11 +220,6 @@ async def _register_frontend_and_panel_once(hass: HomeAssistant) -> None:
                     hass.config.path(
                         f"custom_components/{DOMAIN}/frontend/goldhen_logo.png"
                     ),
-                    False,
-                ),
-                StaticPathConfig(
-                    _PAYLOAD_ICONS_STATIC_URL,
-                    payload_icons_dir,
                     False,
                 ),
             ]
@@ -1513,10 +1480,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         g["ws_registered"] = True
 
     await _register_frontend_and_panel_once(hass)
-
-    if not g.get("bundled_payloads_installed"):
-        await hass.async_add_executor_job(_copy_bundled_payloads_to_config)
-        g["bundled_payloads_installed"] = True
 
     if not g["shared_covers_dropped"]:
         await hass.async_add_executor_job(_drop_shared_cover_cache)

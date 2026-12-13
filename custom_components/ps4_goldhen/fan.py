@@ -45,7 +45,7 @@ from .const import DOMAIN, POWER_ON, SENSOR_FAN_THRESHOLD
 
 _LOGGER = logging.getLogger(__name__)
 
-# Not in bundled_payloads/: those are copied to the panel's list, and a send from there skips the checks
+# Never in /config/ps4/payloads: a send from the panel's list there skips the checks
 FAN_PAYLOAD = Path(__file__).parent / "fan_payload" / "ps4-fan.elf"
 _MARKER = b"PS4GH_FAN_THR__\x00"
 LINE_MARKER = "ps4_goldhen fan:"

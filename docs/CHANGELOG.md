@@ -1,10 +1,20 @@
 # Changelog
 
-## Unreleased
+## 1.5.0
+
+### Removed
+
+- **The bundled third-party payloads and their icons.** Their supported firmwares weren't known and they weren't part
+  of any test. The Payloads tab lists what you put in `/config/ps4/payloads`, and says where to put them when it's
+  empty. Copies that earlier versions put in that folder stay until you delete them.
+- **The timeout box on the Payloads tab.** It had no label; a send from the panel uses the action's 30 s default. The
+  `send_payload` action still takes `timeout`.
 
 ### Changed
 
 - **The repository is now `ilooklikeathumb/ha-ps4-goldhen`.** The old address redirects, and the integration's domain stays `ps4_goldhen`, so existing setups keep working.
+- **Keep GoldHEN healthy** (docs/USAGE.md) keeps only the BinLoader and klog rules, the two reproduced on GoldHEN
+  2.4b18.12.
 
 ## 1.4.0
 

@@ -45,11 +45,6 @@ The integration's own payloads (`rest_payload/`, `launch_payload/`, `sensors_pay
 version 3 or later. Their complete source and build steps are in [`payload_src/`](payload_src); the license text is
 [`payload_src/COPYING`](payload_src/COPYING).
 
-## Bundled payloads
-
-The files in `custom_components/ps4_goldhen/bundled_payloads/` come from Tech-Morph's original integration and were
-written by various PS4 homebrew authors. They are passed along unchanged; see that folder's README.
-
 ## References (no code copied)
 
 See [CREDITS.md](CREDITS.md).

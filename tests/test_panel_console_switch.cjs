@@ -20,16 +20,21 @@ async function main(){
     callService: async(domain,service,data)=>{sent.push(data);},
   };
   await p._loadEntries();
-  assert.equal(p._payloadTarget(p._selectedEntry()).host,'192.0.2.30');
+  p._askSendPayload('ftp.bin');
+  assert.equal(p._plConfirm.target.host,'192.0.2.30');
+  p._plConfirm=null;
   p._selectEntry('pro2');
   assert.equal(p._selectedEntryId,'pro2');
-  assert.equal(p._payloadTarget(p._selectedEntry()).host,'192.0.2.20');
-  await p._sendPayload('ftp.bin');
+  p._askSendPayload('ftp.bin');
+  assert.equal(p._plConfirm.target.host,'192.0.2.20');
+  await p._sendPayload(p._plConfirm.payload,p._plConfirm.target);
   assert.equal(sent.length,1);
   assert.equal(sent[0].ps4_host,'192.0.2.20');
   assert.equal(sent[0].binloader_port,undefined);  // HA uses the console's own port
+  assert.equal(sent[0].timeout,undefined);  // and the action's default timeout
   p._selectEntry('bed');
-  assert.equal(p._payloadTarget(p._selectedEntry()).host,'192.0.2.30');
+  await p._sendPayload('ftp.bin');
+  assert.equal(sent[1].ps4_host,'192.0.2.30');
   console.log('PASS: the BinLoader target follows the selected console');
 }
 main().catch(e=>{console.error(e);process.exitCode=1;});

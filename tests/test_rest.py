@@ -133,14 +133,11 @@ class EnterRestTests(unittest.TestCase):
 
 
 class PayloadFileTests(unittest.TestCase):
-    def test_payload_is_shipped_and_kept_out_of_the_panel_list(self):
+    def test_payload_is_shipped(self):
         data = rest.REST_PAYLOAD.read_bytes()
         self.assertEqual(data[:4], b"\x7fELF")
         self.assertIn(b"sceSystemStateMgrEnterStandby", data)
         self.assertIn(b"libSceSystemService.sprx", data)
-        # bundled_payloads/ is copied to the panel's list, where a send would skip the firmware check
-        self.assertFalse((COMP / "bundled_payloads" / rest.REST_PAYLOAD.name).exists())
-        self.assertNotEqual(rest.REST_PAYLOAD.parent.name, "bundled_payloads")
 
 
 if __name__ == "__main__":

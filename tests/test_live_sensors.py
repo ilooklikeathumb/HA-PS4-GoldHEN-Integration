@@ -617,9 +617,8 @@ class FanThresholdTests(unittest.TestCase):
         self.assertIsInstance(error, HomeAssistantError)
         self.assertEqual(SENDS, [])
 
-    def test_community_fan_payload_not_bundled(self):
+    def test_community_fan_payload_not_in_the_panel(self):
         # its zeroed 10-byte SET wipes channel 0's other fields; Fan control replaces it
-        self.assertFalse((COMP / "bundled_payloads" / "fan-threshold.bin").exists())
         self.assertNotIn("fan-threshold", (COMP / "frontend/ps4-goldhen-panel.js").read_text())
 
     def test_payload_and_source_agree(self):
@@ -627,7 +626,6 @@ class FanThresholdTests(unittest.TestCase):
         self.assertEqual(elf[:4], b"\x7fELF")
         self.assertEqual(elf.count(fan._MARKER), 1)
         self.assertIn(b"/dev/icc_fan", elf)
-        self.assertFalse((COMP / "bundled_payloads" / fan.FAN_PAYLOAD.name).exists())
         src = (ROOT / "payload_src/fan/main.c").read_text()
         self.assertIn(f'volatile char target[16] = "{fan._MARKER[:-1].decode()}";', src)
         self.assertIn(f'#define MARKER            "{fan.LINE_MARKER} "', src)
@@ -928,7 +926,7 @@ class FanControlTests(unittest.TestCase):
 
 
 class PayloadFileTests(unittest.TestCase):
-    def test_payloads_are_shipped_and_kept_out_of_the_panel_list(self):
+    def test_payloads_are_shipped(self):
         data = live.SENSORS_PAYLOAD.read_bytes()
         self.assertEqual(data[:4], b"\x7fELF")
         for needed in (b"sceKernelGetCpuTemperature", b"sceKernelGetSocSensorTemperature",
@@ -940,8 +938,6 @@ class PayloadFileTests(unittest.TestCase):
         stop = live.STOP_PAYLOAD.read_bytes()
         self.assertEqual(stop[:4], b"\x7fELF")
         self.assertIn(b"/data/ps4_goldhen/sensors.run", stop)
-        for path in (live.SENSORS_PAYLOAD, live.STOP_PAYLOAD):
-            self.assertFalse((COMP / "bundled_payloads" / path.name).exists())
 
     def test_source_prints_the_parsed_format(self):
         src = (ROOT / "payload_src/sensors/main.c").read_text()

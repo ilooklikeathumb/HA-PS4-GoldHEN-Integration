@@ -44,9 +44,8 @@ class PS4GoldHENPanel extends HTMLElement {
     // BinLoader state
     this._payloads = [];
     this._payloadDir = "";
-    this._binTimeout = "30";
     this._binStatus = "";
-    this._plConfirm = null;  // the send dialog, {payload, target: {host, timeout}}
+    this._plConfirm = null;  // the send dialog, {payload, target: {host}}
     this._payloadFilter = "";
     this._payloadAutoRefreshMs = 5000;
     this._payloadRefreshTimer = null;
@@ -61,9 +60,6 @@ class PS4GoldHENPanel extends HTMLElement {
     this._klogConnectGeneration = 0;
     this._klogManuallyDisconnected = false;
     this._klogRenderQueued = false;
-
-    // Icons for payloads
-    this._payloadIconBaseUrl = "/api/ps4_goldhen/frontend/payload_icons";
 
     // Screenshots state
     this._ssPage = 24;
@@ -538,60 +534,9 @@ class PS4GoldHENPanel extends HTMLElement {
     }
   }
 
-  // --- Payload icons ---
-  _normalizePayloadKey(name) {
-    const base = String(name || "").replace(/\.[^/.]+$/, ""); // strip extension
-    return base
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "");
-  }
-
-  _payloadIconUrl(payloadName) {
-    const key = this._normalizePayloadKey(payloadName);
-
-    // Map normalized payload key -> icon file in payload_icons/
-    const map = {
-      "disable-aslr": "disable-aslr.png",
-      "exit-idu": "exit-idu.png",
-      "backup": "backup.png",
-      "disable-updates": "disable-updates.png",
-      "enable-browser": "enable-browser.png",
-      "enable-updates": "enable-updates.png",
-      "ftp": "ftp.png",
-      "history-blocker": "history-blocker.png",
-      "kernel-dumper": "kernel-dumper.png",
-      "kernel-clock": "kernel-clock.png",
-      "linux-1gb": "Linux-1gb.png",
-      "linux-2gb": "Linux-2gb.png",
-      "linux-3gb": "Linux-3gb.png",
-      "linux-4gb": "Linux-4gb.png",
-      "module-dumper": "module-dumper.png",
-      "ps4-debug-v1-1-16": "ps4-debug_v1.1.16.png",
-      "permanent-uart": "permanent-uart.png",
-      "rif-renamer": "rif-renamer.png",
-      "todex": "todex.png",
-      "app-dumper": "app-dumper.png",
-      "app2usb": "app2usb.png",
-      "ps4-sflash0-dumper": "ps4-sflash0-dumper.png",
-      "pup-decrypt": "pup-decrypt.png",
-      "restore": "restore.png",
-      "webrte": "WebRTE.png",
-    };
-
-    const iconFile = map[key];
-
-    // Fallback to GoldHEN logo if we don't have an icon for the payload
-    if (!iconFile) return "/api/ps4_goldhen/frontend/goldhen_logo.png";
-
-    // Add a tiny cache-bust so icon updates show quickly if you replace files
-    return `${this._payloadIconBaseUrl}/${iconFile}?v=1`;
-  }
-
   // BinLoader
-  // a click asks first. No payload's firmware support is known yet (bundled_payloads/README.md), and
-  // one built for other firmware can freeze the console. The send_payload service itself doesn't ask.
+  // a click asks first: HA can't tell which firmware a payload supports, and one built for other firmware can
+  // freeze the console. The send_payload service itself doesn't ask.
   _askSendPayload(payload) {
     const entry = this._selectedEntry();
     if (!entry) {
@@ -602,7 +547,7 @@ class PS4GoldHENPanel extends HTMLElement {
       alert("Select a payload first.");
       return;
     }
-    this._plConfirm = { payload: payload.trim(), target: this._payloadTarget(entry) };
+    this._plConfirm = { payload: payload.trim(), target: { host: entry.ps4_host } };
     this._render();
   }
 
@@ -630,18 +575,8 @@ class PS4GoldHENPanel extends HTMLElement {
       </div>`;
   }
 
-  // The selected console (HA sends to its BinLoader port); the timeout box, else the last value typed
-  _payloadTarget(entry) {
-    const timeout = parseFloat(
-      (this.shadowRoot.querySelector("#bin-timeout")?.value || "").trim() || this._binTimeout || "30"
-    );
-
-    // Persist what user typed (so it doesn't reset on re-render)
-    this._binTimeout = String(timeout || "");
-    return { host: entry.ps4_host, timeout };
-  }
-
-  // `target` = what the dialog showed, so the send goes where the user confirmed
+  // `target` = what the dialog showed, so the send goes where the user confirmed. HA sends to that console's
+  // BinLoader port with the action's default timeout.
   async _sendPayload(payloadOverride = null, target = null) {
     const entry = this._selectedEntry();
     if (!entry) {
@@ -655,7 +590,7 @@ class PS4GoldHENPanel extends HTMLElement {
       return;
     }
 
-    const { host, timeout } = target || this._payloadTarget(entry);
+    const { host } = target || { host: entry.ps4_host };
 
     this._setLoading(true);
     this._binStatus = `Sending ${payload}...`;
@@ -665,7 +600,6 @@ class PS4GoldHENPanel extends HTMLElement {
       await this._hass.callService("ps4_goldhen", "send_payload", {
         payload_file: payload,
         ps4_host: host,
-        timeout: timeout,
       });
       this._binStatus = `Payload sent: ${payload}`;
     } catch (e) {
@@ -3062,10 +2996,7 @@ class PS4GoldHENPanel extends HTMLElement {
         };
       }
 
-      const timeout = this.shadowRoot.querySelector("#bin-timeout");
       const filter = this.shadowRoot.querySelector("#payload-filter");
-
-      if (timeout) timeout.oninput = () => (this._binTimeout = timeout.value);
       if (filter) {
         filter.oninput = () => {
           this._payloadFilter = filter.value || "";
@@ -3189,8 +3120,6 @@ class PS4GoldHENPanel extends HTMLElement {
   }
 
   _renderBinLoader() {
-    const shownTimeout = this._binTimeout || "30";
-
     const filter = (this._payloadFilter || "").trim().toLowerCase();
     const payloads = (this._payloads || []).filter((p) => {
       if (!filter) return true;
@@ -3202,7 +3131,6 @@ class PS4GoldHENPanel extends HTMLElement {
         <h3>Payloads (tap one to send it)</h3>
 
         <div class="payload-toolbar">
-          <input id="bin-timeout" type="number" placeholder="Timeout (s)" value="${shownTimeout}" style="width:160px;">
           <button class="btn" id="btn-refresh-payloads">Refresh</button>
           <input id="payload-filter" type="search" placeholder="Filter payloads..." value="${this._payloadFilter || ""}" style="min-width:220px;">
           <span class="pill">Auto-refresh: ${Math.round(this._payloadAutoRefreshMs / 1000)}s</span>
@@ -3216,13 +3144,12 @@ class PS4GoldHENPanel extends HTMLElement {
           ${payloads.length
             ? payloads
                 .map((p) => {
-                  const icon = this._payloadIconUrl(p);
                   const name = this._escapeHtml(p);
                   return `
                     <div class="payload-card">
                       <button class="payload-btn" data-payload="${name}">
                         <div class="payload-imgwrap">
-                          <img src="${icon}" alt="${name}">
+                          <img src="/api/ps4_goldhen/frontend/goldhen_logo.png" alt="">
                         </div>
                         <div class="payload-name">${name}</div>
                         <div class="payload-sendrow">
@@ -3234,7 +3161,9 @@ class PS4GoldHENPanel extends HTMLElement {
                   `;
                 })
                 .join("")
-            : `<div class="muted">No payloads found. Put .bin/.elf files in the payload folder, then hit Refresh.</div>`}
+            : this._payloads?.length
+              ? `<div class="muted">No payload matches the filter.</div>`
+              : `<div class="muted">No payloads yet. Put a .bin or .elf in ${this._escapeHtml(this._payloadDir || "/config/ps4/payloads")}.</div>`}
         </div>
       </div>
 

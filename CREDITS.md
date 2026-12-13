@@ -31,7 +31,7 @@ exception). playactor, and so this integration, builds on what they figured out.
 
 | Who | What | How it's used |
 |---|---|---|
-| [Tech-Morph](https://github.com/Tech-Morph/HA-PS4-GoldHEN-Integration) | The original integration (MIT) | This is a fork of it: the FTP browser, payload sender, klog listener, game names from `app.db`, and the bundled payload collection. |
+| [Tech-Morph](https://github.com/Tech-Morph/HA-PS4-GoldHEN-Integration) | The original integration (MIT) | This is a fork of it: the FTP browser, payload sender, klog listener and game names from `app.db`. |
 | [John Törnblom (ps4-payload-dev SDK)](https://github.com/ps4-payload-dev/sdk) | PS4 payload SDK (GPL-3.0-or-later) | Builds the integration's own payloads in `payload_src/`. |
 
 ## Research the code follows (no code copied)
@@ -50,10 +50,5 @@ exception). playactor, and so this integration, builds on what they figured out.
 - [Marice (ps5-exporter)](https://github.com/Marice/ps5-exporter): the kernel calls for temperatures, model and
   serial.
 - [PS4 Developer Wiki](https://www.psdevwiki.com/ps4/): file formats and console internals.
-
-## Bundled payloads
-
-The payloads in `custom_components/ps4_goldhen/bundled_payloads/` came with Tech-Morph's integration and were written
-by many PS4 homebrew authors. They're passed along unchanged; credit belongs to them.
 
 Missing someone? Please open an issue or a pull request.

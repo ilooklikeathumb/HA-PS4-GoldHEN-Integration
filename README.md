@@ -123,7 +123,7 @@ Pairing failed, or Turn on does nothing? See [Troubleshooting](docs/TROUBLESHOOT
   and most of all: GoldHEN's FTP, BinLoader and klog servers are what this integration talks to, and its Remote Play
   Enabler is why a console without PSN can pair at all.
 - **[Tech-Morph](https://github.com/Tech-Morph/HA-PS4-GoldHEN-Integration)**: the original integration this fork
-  builds on (MIT), and the bundled payload collection.
+  builds on (MIT).
 - **[Daniel Leong (playactor)](https://github.com/dhleong/playactor)** (ISC): HA's Remote Play pairing and login are
   a Python port of it, so HA pairs with a PS4 without another Remote Play app.
 - **[John Törnblom (ps4-payload-dev SDK)](https://github.com/ps4-payload-dev/sdk)** (GPL-3.0-or-later): builds this

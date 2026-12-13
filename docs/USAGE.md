@@ -85,11 +85,10 @@ HA sends them itself; you never pick them. They are built from the C source in [
 John Törnblom's [ps4-payload-dev SDK](https://github.com/ps4-payload-dev/sdk) and are GPL-3.0-or-later. Each folder's
 README has the build steps and the SHA256 of the shipped binary.
 
-**Bundled payloads** (from Tech-Morph's version, listed in
-[`bundled_payloads/README.md`](../custom_components/ps4_goldhen/bundled_payloads/README.md)) are copied to
-`/config/ps4/payloads` at setup and only run when you send one from the Payloads tab. Their sources and supported
-firmwares aren't documented here. Many payloads only work on the firmwares they were built for, so only send one you
-know supports your firmware. ymmv.
+**Your own payloads:** put a `.bin` or `.elf` in `/config/ps4/payloads` and it shows on the panel's Payloads tab
+within a few seconds; tap it to send it to the selected console. No third-party payloads come with the integration.
+Many payloads only work on the firmwares they were built for, so the panel asks first and shows the console's
+firmware: only send one you know supports it.
 
 The `ps4_goldhen.send_payload` action sends a file from `/config/ps4/payloads` to one of your consoles (other hosts
 are refused). Like `close_title`, it's for admin users; automations can call both:
@@ -104,23 +103,15 @@ data:
 
 ## Keep GoldHEN healthy
 
-GoldHEN's servers are small and easy to knock over. The integration follows these rules; your own tools should too.
-
-- **Never "check" BinLoader (9090) with a bare connect** (port scanners, `nc -z`, uptime monitors). An empty connection
-  can kill BinLoader within seconds. Only connect to send a real payload.
-- **HA's FTP work takes turns.** HA's own FTP work (saves, screenshots, covers, the game list, the FTP tab) uses one
-  session at a time per console. A second FTP client alongside it worked in testing; still, avoid FileZilla or another
-  FTP client while HA is backing up saves or syncing screenshots.
-- **One klog client at a time.** A new connection to port 3232 drops the one before it (GoldHEN 2.4b18.4 and
-  2.4b18.12). HA reconnects 10 s later and drops the other client in turn, missing log lines in each gap, so close
-  other klog viewers.
-- HA sends payloads one at a time, 3 s apart. Sending from a PC as well? Give the console a moment between them.
-- **When GoldHEN wedges** (FTP and BinLoader dead, the GoldHEN menu can't turn them back on): restart the PS4 fully
-  (not rest mode) and load GoldHEN again.
+- **Never "check" BinLoader (9090) with a bare connect** (port scanners, `nc -z`, uptime monitors). An empty
+  connection kills BinLoader until you turn it back on in the GoldHEN menu (Server Settings → Enable BinLoader).
+  Only connect to send a real payload; to see if the console is up, ping it.
+- **One klog client at a time.** A new connection to port 3232 drops the one before it. HA reconnects 10 s later
+  and drops the other client in turn, missing log lines in each gap, so close other klog viewers and keep uptime
+  monitors off 3232.
 
 ## Known issues
 
-- The bundled payloads weren't part of any test.
 - A frozen console reads Not responding about 6 minutes after it went silent; its play time counts until then.
 - The panel's FTP upload fails above ~16 MB.
 

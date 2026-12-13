@@ -13,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_issue1_connection import load_integration  # noqa: E402
 
 CONSOLES = [{"ps4_host": "192.0.2.1", "binloader_port": 9090}, {"ps4_host": "192.0.2.2", "binloader_port": 9091}]
+COMP = Path(__file__).resolve().parents[1] / "custom_components/ps4_goldhen"
+OWN_PAYLOAD_FOLDERS = {"rest_payload", "launch_payload", "sensors_payload", "fan_payload", "info_payload"}
 
 
 class ServicesTests(unittest.IsolatedAsyncioTestCase):
@@ -114,6 +116,16 @@ class ServicesTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "isn't loaded"):
             await close(SimpleNamespace(data={"title_id": "CUSA00001", "ps4_host": "192.0.2.2"}))
 
+
+
+class ShippedPayloadTests(unittest.TestCase):
+    def test_only_the_integrations_own_payloads_ship(self):
+        # the panel lists only what the user puts in /config/ps4/payloads. HA's own ELFs stay in their folders, out of
+        # that list, so the panel can't send them around their checks; no third-party payload ships.
+        found = {p.relative_to(COMP).parts[0] for p in COMP.rglob("*")
+                 if p.is_file() and p.suffix.lower() in (".bin", ".elf")}
+        self.assertEqual(found, OWN_PAYLOAD_FOLDERS)
+        self.assertFalse((COMP / "frontend" / "payload_icons").exists())
 
 if __name__ == "__main__":
     unittest.main()

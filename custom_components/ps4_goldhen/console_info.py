@@ -37,7 +37,7 @@ from .entity import ps4_device_info
 
 _LOGGER = logging.getLogger(__name__)
 
-# Not in bundled_payloads/: those are copied to the panel's list, and a send from there skips the checks
+# Never in /config/ps4/payloads: a send from the panel's list there skips the checks
 INFO_PAYLOAD = Path(__file__).parent / "info_payload" / "console-info.elf"
 MARKER = "ps4_goldhen console-info:"
 

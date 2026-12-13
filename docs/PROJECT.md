@@ -73,7 +73,6 @@ DDP 987 (setup, each klog connect, stale + frozen checks) ─► KlogStateMachin
 | `games.py` | Content tab commands: the cover list and one game's page (reads what the modules above hold, no PS4 call) |
 | `frontend/ps4-goldhen-panel.js` | The sidebar panel (Content, Saves, Screenshots, Play time, FTP, Payloads, Klog) |
 | `*_payload/` | The integration's own ELFs, each with a README (source, SHA256, license) |
-| `bundled_payloads/` | Third-party payloads from upstream, copied to `/config/ps4/payloads` |
 
 ## The integration's own payloads
 
@@ -88,13 +87,13 @@ DDP 987 (setup, each klog connect, stale + frozen checks) ─► KlogStateMachin
 Source and build steps: [`payload_src/`](../payload_src), built with the ps4-payload-dev SDK, GPL-3.0-or-later. The
 SDK's startup code patches the kernel from a per-firmware table, so `async_payload_preflight` only sends when klog
 doesn't say rest / off, DDP answers `200`, and DDP's firmware is in `CONFIRMED_FIRMWARE` (the SDK's confirmed list).
-Right after an HA wake klog can still say rest, so those sends check DDP only. These ELFs aren't in
-`bundled_payloads/`, so the panel can't send them around the checks.
+Right after an HA wake klog can still say rest, so those sends check DDP only. These ELFs never go to
+`/config/ps4/payloads`, so the panel can't send them around the checks.
 
-**Bundled payloads:** copied to `/config/ps4/payloads` at setup (missing files only: a file removed from the bundle
-stays in HA). The panel asks before every send and shows the console's firmware. The `send_payload` service doesn't
-ask; it takes a file name inside `/config/ps4/payloads` only, and a host only if it is one of the integration's
-consoles (the BinLoader port always comes from that console's entry).
+**The user's payloads:** whatever is in `/config/ps4/payloads` (no third-party payloads ship). The panel asks before
+every send and shows the console's firmware. The `send_payload` service doesn't ask; it takes a file name inside
+`/config/ps4/payloads` only, and a host only if it is one of the integration's consoles (the BinLoader port always
+comes from that console's entry).
 
 ## Rules learned on real consoles
 
@@ -120,8 +119,6 @@ GoldHEN's servers are small. Breaking one of these rules can stop one of them un
   wakes from rest. Rest also signs every user out, so after a wake the console sits on the choose-user screen until
   the Remote Play session signs the paired user in. Port 9295 refuses connections for the first ~11 s after a wake
   and briefly after the session init; `rp_session.py` has the timings and retries.
-- **A wedged GoldHEN** (FTP and BinLoader dead, the GoldHEN menu can't turn them back on): restart the PS4 fully (not
-  rest) and load GoldHEN again. HA can't fix it from outside.
 
 ## Rules for HA's side
 
@@ -153,7 +150,7 @@ GoldHEN's servers are small. Breaking one of these rules can stop one of them un
 
 | Where | What |
 |---|---|
-| `/config/ps4/payloads` | Bundled + your own payloads (the Payloads tab, `send_payload`) |
+| `/config/ps4/payloads` | Your own payloads (the Payloads tab, `send_payload`) |
 | `/config/ps4/db/<host>/app.db` | That console's app.db cache |
 | `/config/ps4/covers/<entry>/` | That console's game icons by title ID (checked for changes after each app.db pull) |
 | `/config/ps4/screenshots/<entry>/thumbs` | Screenshot thumbnails, ≤ 200 per console |
@@ -204,4 +201,3 @@ and don't name a cause that wasn't proven. Test data keeps its timestamps.
 The user-facing list is in [USAGE → Known issues](USAGE.md#known-issues). For contributors:
 
 - FTP upload above ~16 MB fails (HA's request size limit, and the whole file is held in memory).
-- Bundled payloads have no firmware-support list yet; with one, the panel could skip its question for known pairs.
