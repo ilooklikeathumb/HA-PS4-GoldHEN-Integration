@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **A shorter README.** Coming from Tech-Morph's version and removing the integration are now in
+  [docs/USAGE.md](USAGE.md), linked under More.
+
 ## 1.6.0
 
 ### Added

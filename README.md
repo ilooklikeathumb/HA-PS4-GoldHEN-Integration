@@ -72,18 +72,6 @@ Copy `custom_components/ps4_goldhen` into your HA config's `custom_components` f
 Updates show in **Settings** like any other. After one, reload any open Home Assistant tab so the sidebar panel
 loads the new version.
 
-### Coming from Tech-Morph's version
-
-Both use the domain `ps4_goldhen`, so only one of them can be installed.
-- **Marketplace (Home Assistant 2026.11 and newer):** the Marketplace won't install this one while Tech-Morph's is
-  installed, and won't uninstall Tech-Morph's while a console is set up with it. So: delete your PS4 GoldHEN entries
-  (Settings → Devices & services), uninstall Tech-Morph's in the Marketplace, install this one, restart if Home
-  Assistant asks, then [add the console](#add-a-console) again (and [pair it](#pair-for-wake-from-rest-optional) again for wake from rest).
-- **HACS or a manual copy:** this one replaces Tech-Morph's in place. Your config entry and entity IDs carry over; if
-  the entry won't load, delete it and add the console again.
-- Tech-Morph's FTP Status, power and Console ID sensors and its Restart button are removed at the first start: they
-  need a plugin that isn't finished, or a payload that isn't included.
-
 ## Add a console
 
 [![Open your Home Assistant instance and start setting up PS4 GoldHEN.](https://my.home-assistant.io/badges/config_flow_start.svg)](https://my.home-assistant.io/redirect/config_flow_start/?domain=ps4_goldhen)
@@ -120,20 +108,12 @@ needed. After pairing, the media player's **Turn on** wakes the PS4 from rest mo
 
 Pairing failed, or Turn on does nothing? See [Troubleshooting](docs/TROUBLESHOOTING.md).
 
-## Remove it
-
-1. Delete each console: **Settings → Devices & services → PS4 GoldHEN** → the entry's ⋮ → **Delete**. Its pairing
-   goes with it, so adding the console back means pairing again.
-2. Uninstall it in the Marketplace or HACS. The Marketplace refuses while a console is still set up.
-3. Your files stay: save backups in `/share/PS4 Saves`, synced screenshots in the media folder's
-   `PS4 Screenshots`, and the `/config/ps4` folder (your payloads and a game-list cache). Delete them if you don't
-   want them.
-
 ## More
 
 - [Using it](docs/USAGE.md): the entities, the panel, payloads,
   [keeping GoldHEN healthy](docs/USAGE.md#keep-goldhen-healthy) and [known issues](docs/USAGE.md#known-issues)
 - [Troubleshooting](docs/TROUBLESHOOTING.md): pairing and wake from rest
+- [Coming from Tech-Morph's version](docs/USAGE.md#coming-from-tech-morphs-version) and [removing it](docs/USAGE.md#remove-it)
 - [Security and privacy](docs/SECURITY.md)
 - [Development](docs/CONTRIBUTING.md), [how it works inside](docs/PROJECT.md), [changelog](docs/CHANGELOG.md)
 
