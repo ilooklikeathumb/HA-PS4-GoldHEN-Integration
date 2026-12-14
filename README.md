@@ -4,6 +4,8 @@ Control a GoldHEN PS4 from Home Assistant: see what's playing, wake it from rest
 games, put it to rest, read temperatures, set the fan, back up saves, pull screenshots and track play time. Everything
 runs on your LAN; no PSN account or cloud is needed.
 
+![The PS4 GoldHEN panel in Home Assistant: the console's status and the homebrew apps on it](https://raw.githubusercontent.com/ilooklikeathumb/ha-ps4-goldhen/main/docs/images/panel-content.png)
+
 This is a fork of [Tech-Morph/HA-PS4-GoldHEN-Integration](https://github.com/Tech-Morph/HA-PS4-GoldHEN-Integration)
 (MIT). Tech-Morph's integration gave HA the FTP browser, payload sender and klog listener; this fork adds the features
 above plus a set of fixes. See [Credits](#credits).
