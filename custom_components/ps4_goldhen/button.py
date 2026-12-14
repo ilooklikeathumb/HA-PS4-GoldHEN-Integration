@@ -48,7 +48,7 @@ class PS4StandbyButton(ButtonEntity):
         self._attr_name = "Rest mode"
 
     async def async_press(self) -> None:
-        """Send the bundled rest payload."""
+        """Send the built-in rest payload."""
         await async_enter_rest(self.hass, self._entry)
 
 

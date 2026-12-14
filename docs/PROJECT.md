@@ -61,14 +61,14 @@ DDP 987 (setup, each klog connect, stale + frozen checks) ─► KlogStateMachin
 | `ddp.py` | DDP `SRCH` (status, firmware, MAC, title) and `WAKEUP` |
 | `rest.py` | Rest mode + `async_payload_preflight`, the checks before any of the integration's own payloads |
 | `launch.py` | Launch / close / resume through the launch payload |
-| `console_info.py` | Firmware, model, serial, MAC on the device page |
+| `console_info.py` | Firmware, model, serial, MACs (DDP + a Wi-Fi console's, for the DHCP follow) on the device page |
 | `live_sensors.py`, `fan.py` | Live sensors payload (start, stop, readings); fan target set + drift re-send |
 | `game_session.py`, `play_time.py` | Game started / left signals; play time counting, sensors, panel data |
 | `screenshots.py`, `screenshot_entities.py`, `capture_files.py` | Screenshots: settings, sync, viewer, delete; device-page entities; console layout + FTP walk |
 | `save_backup.py`, `save_backup_entities.py`, `save_files.py` | Save backup: settings, passes, send to PS4, zips, delete; entities; console + HA layouts |
 | `rp_regist.py`, `rp_session.py`, `rp_keys.py` | Remote Play pairing with a PIN, the sign-in session, the key tables (ported from playactor, see [CREDITS](../CREDITS.md)) |
 | `db.py` | app.db pull, per-console cache, game map + title list (games and installed apps) |
-| `ftp_session.py`, `ftp_listing.py`, `payload_target.py`, `dynamic_entities.py` | Per-console FTP lock; MLSD / LIST listings; which console a `send_payload` call goes to; entities that come and go with a setting |
+| `ftp_session.py`, `ftp_listing.py`, `payload_target.py`, `payload_files.py`, `dynamic_entities.py` | Per-console FTP lock; MLSD / LIST listings; which console a `send_payload` call goes to; the payloads folder as the Payloads tab shows it (sizes, pictures); entities that come and go with a setting |
 | `websocket.py` | FTP tab commands, Klog tab subscription |
 | `games.py` | Content tab commands: the cover list and one game's page (reads what the modules above hold, no PS4 call) |
 | `frontend/ps4-goldhen-panel.js` | The sidebar panel (Content, Saves, Screenshots, Play time, FTP, Payloads, Klog) |
@@ -90,7 +90,9 @@ doesn't say rest / off, DDP answers `200`, and DDP's firmware is in `CONFIRMED_F
 Right after an HA wake klog can still say rest, so those sends check DDP only. These ELFs never go to
 `/config/ps4/payloads`, so the panel can't send them around the checks.
 
-**The user's payloads:** whatever is in `/config/ps4/payloads` (no third-party payloads ship). The panel asks before
+**The user's payloads:** whatever is in `/config/ps4/payloads` (no third-party payloads ship), each with an optional
+picture of the same name (`payload_files.py`: listed with a version, sent as a `data:` URL over the admin-only
+`ps4_goldhen/payload_picture` command, so the panel needs no static path or signed URL). The panel asks before
 every send and shows the console's firmware. The `send_payload` service doesn't ask; it takes a file name inside
 `/config/ps4/payloads` only, and a host only if it is one of the integration's consoles (the BinLoader port always
 comes from that console's entry).

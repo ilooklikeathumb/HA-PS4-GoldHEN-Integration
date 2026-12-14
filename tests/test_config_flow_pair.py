@@ -1,5 +1,5 @@
 """Setup + Configure pairing (account step → PIN step), against minimal HA stand-ins.
-The DHCP step that follows a console to a new IP (DhcpFollowTests).
+Configure's host change (SettingsStepTests), the DHCP step that follows a console to a new IP (DhcpFollowTests).
 
 Needs `cryptography` (rp_regist imports it): `uv run --no-project --with cryptography python -m unittest
 tests/test_config_flow_pair.py`.
@@ -155,15 +155,26 @@ ACCOUNT_B64 = rp.parse_account_id(ACCOUNT_HEX)
 HOST = "192.0.2.10"
 
 
+NEW_HOST = "192.0.2.11"
+
+
 class Entry:
+    entry_id = "E1"
+
     def __init__(self, options=None):
         self.data = {"ps4_host": HOST, "binloader_port": 9090, "ftp_port": 2121}
         self.options = dict(options or {})
+        self.title = f"PS4 GoldHEN ({HOST})"
+        self.unique_id = HOST
 
 
 class ConfigEntries:
     def __init__(self):
         self.updates = []
+        self.entries = []
+
+    def async_entries(self, domain=None):
+        return list(self.entries)
 
     def async_update_entry(self, entry, **kwargs):
         self.updates.append(kwargs)
@@ -324,6 +335,19 @@ class SetupFlowTests(unittest.TestCase):
         result = run(cf.PS4GoldHENConfigFlow().async_step_user())
         self.assertEqual(set(_keys(result)), {"ps4_host"})
 
+    def test_host_field_starts_empty_and_keeps_what_was_typed(self):
+        key = _keys(run(cf.PS4GoldHENConfigFlow().async_step_user()))["ps4_host"]
+        self.assertIsNone(key.default)  # no placeholder value to clear first
+        self.assertEqual(key.description, {"suggested_value": None})
+
+        async def unreachable(host, port, timeout=3.0):
+            return False
+
+        cf._tcp_reachable = unreachable
+        result = run(cf.PS4GoldHENConfigFlow().async_step_user({"ps4_host": "192.0.2.99"}))
+        self.assertEqual(result["errors"], {"base": "ftp_not_reachable"})
+        self.assertEqual(_keys(result)["ps4_host"].description, {"suggested_value": "192.0.2.99"})
+
     def test_device_named_after_the_console(self):
         # without the console's own name, every console comes in as "PS4"
         self.ddp = types.SimpleNamespace(code=620, headers={"host-name": " PS4 Slim A ", "host-type": "PS4"})
@@ -417,22 +441,83 @@ class SettingsStepTests(unittest.TestCase):
         self.assertEqual(flow.hass.config_entries.updates[0]["data"],
                          {**Entry().data, "console_name": "PS4 Slim A"})
 
+    def test_form_shows_the_entrys_host(self):
+        key = _keys(run(make_flow().async_step_settings()))["ps4_host"]
+        self.assertEqual(key.description, {"suggested_value": HOST})
+
+    def _move(self, title=None, unique_id=None, others=()):
+        """Configure → a new host; FTP answers there."""
+        flow = make_flow()
+        entry = flow._config_entry
+        entry.title = title or entry.title
+        entry.unique_id = unique_id or entry.unique_id
+        flow.hass.config_entries.entries = [entry, *others]
+        probed = []
+
+        async def reachable(host, port, timeout=3.0):
+            probed.append(host)
+            return True
+
+        orig, cf._tcp_reachable = cf._tcp_reachable, reachable
+        try:
+            result = run(flow.async_step_settings({"ps4_host": NEW_HOST}))
+        finally:
+            cf._tcp_reachable = orig
+        return result, flow.hass.config_entries.updates, probed
+
+    def test_new_host_moves_the_default_title_and_unique_id(self):
+        result, updates, probed = self._move()
+        self.assertEqual(result["type"], "create_entry")
+        self.assertEqual(probed, [NEW_HOST])
+        self.assertEqual(updates[0]["data"]["ps4_host"], NEW_HOST)
+        self.assertEqual(updates[0]["title"], f"PS4 GoldHEN ({NEW_HOST})")
+        # setup's duplicate check is the unique ID: an old one would let the console be added a second time
+        self.assertEqual(updates[0]["unique_id"], NEW_HOST)
+
+    def test_new_host_keeps_a_renamed_title_and_custom_unique_id(self):
+        _, updates, _ = self._move(title="Living room PS4", unique_id="something-else")
+        self.assertEqual(updates[0]["data"]["ps4_host"], NEW_HOST)
+        self.assertNotIn("title", updates[0])
+        self.assertNotIn("unique_id", updates[0])
+
+    def test_same_host_changes_no_title_or_unique_id(self):
+        flow = make_flow()
+        flow._config_entry.title = "Living room PS4"
+        run(flow.async_step_settings(dict(self.INPUT)))
+        self.assertNotIn("title", flow.hass.config_entries.updates[0])
+        self.assertNotIn("unique_id", flow.hass.config_entries.updates[0])
+
+    def test_host_of_another_entry_refused(self):
+        for other in (types.SimpleNamespace(entry_id="E2", data={"ps4_host": NEW_HOST}, unique_id="x"),
+                      types.SimpleNamespace(entry_id="E2", data={"ps4_host": "192.0.2.12"}, unique_id=NEW_HOST)):
+            with self.subTest(other=other):
+                result, updates, probed = self._move(others=[other])
+                self.assertEqual(result["errors"], {"base": "host_in_use"})
+                self.assertEqual((updates, probed), ([], []))  # nothing saved, FTP not probed
+                self.assertEqual(_keys(result)["ps4_host"].description, {"suggested_value": NEW_HOST})
+
 
 # — follow a console to its new IP ———————————————————————————————————————————————————————————
 
 CONSOLE_B_MAC = "00:00:5e:00:53:01"
 CONSOLE_A_MAC = "00:00:5e:00:53:02"
+CONSOLE_B_WIFI_MAC = "00:00:5e:00:53:11"
 
 
 class DhcpEntry:
-    def __init__(self, entry_id, host, mac, title=None, unique_id=None):
+    def __init__(self, entry_id, host, mac, title=None, unique_id=None, net_mac=None):
         self.entry_id = entry_id
         self.data = {"ps4_host": host, "binloader_port": 9090, "ftp_port": 2121}
         self.title = title or f"PS4 GoldHEN ({host})"
         self.unique_id = unique_id or host
         if mac:
+            connections = {("mac", mac)} | ({("mac", net_mac)} if net_mac else set())
             REGISTRY.devices[("ps4_goldhen", entry_id)] = types.SimpleNamespace(
-                identifiers={("ps4_goldhen", entry_id)}, connections={("mac", mac)})
+                identifiers={("ps4_goldhen", entry_id)}, connections=connections)
+
+
+def ddp_reply(mac):
+    return types.SimpleNamespace(code=200, headers={"host-id": mac.replace(":", "").upper()})
 
 
 class DhcpFollowTests(unittest.TestCase):
@@ -442,18 +527,34 @@ class DhcpFollowTests(unittest.TestCase):
         REGISTRY.devices.clear()
         self.console_b = DhcpEntry("B", "192.0.2.30", CONSOLE_B_MAC)
         self.console_a = DhcpEntry("O", "192.0.2.20", CONSOLE_A_MAC)
+        # loaded entries: their console info has the DDP MAC
+        self.loaded = {"B": CONSOLE_B_MAC, "O": CONSOLE_A_MAC}
+        self.searches = []
+        self.ddp = None  # what the new IP answers
+        self._orig = (cf.async_search, cf._VERIFY_GAP)
+
+        async def search(host):
+            self.searches.append(host)
+            return self.ddp
+
+        cf.async_search, cf._VERIFY_GAP = search, 0
+
+    def tearDown(self):
+        cf.async_search, cf._VERIFY_GAP = self._orig
 
     def dhcp(self, ip, mac, entries=None):
         config_entries = ConfigEntries()
         config_entries.entries = entries if entries is not None else [self.console_b, self.console_a]
         flow = cf.PS4GoldHENConfigFlow()
-        flow.hass = types.SimpleNamespace(config_entries=config_entries)
+        data = {"ps4_goldhen": {eid: {"console_info": {"info": {"mac": m}}} for eid, m in self.loaded.items()}}
+        flow.hass = types.SimpleNamespace(config_entries=config_entries, data=data)
         info = types.SimpleNamespace(ip=ip, hostname="ps4-pro-b", macaddress=mac.replace(":", ""))
         return run(flow.async_step_dhcp(info)), config_entries.updates
 
     def test_moved_console_follows(self):
         result, updates = self.dhcp("192.0.2.150", CONSOLE_B_MAC)
         self.assertEqual(result, {"type": "abort", "reason": "ip_updated"})
+        self.assertEqual(self.searches, [])  # its own (DDP) MAC: no check needed
         self.assertEqual(updates, [{
             "data": {"ps4_host": "192.0.2.150", "binloader_port": 9090, "ftp_port": 2121},
             "unique_id": "192.0.2.150",
@@ -492,15 +593,58 @@ class DhcpFollowTests(unittest.TestCase):
         result, updates = self.dhcp("192.0.2.150", CONSOLE_A_MAC)
         self.assertNotIn("options", updates[0])  # options (regist key, RP-Key, account) untouched
 
+    def test_wifi_mac_follows_once_the_console_answers(self):
+        # a console on Wi-Fi asks DHCP with its Wi-Fi MAC; DDP's host-id is still the wired one
+        wifi = DhcpEntry("B", "192.0.2.30", CONSOLE_B_MAC, net_mac=CONSOLE_B_WIFI_MAC)
+        self.ddp = ddp_reply(CONSOLE_B_MAC)
+        result, updates = self.dhcp("192.0.2.150", CONSOLE_B_WIFI_MAC, [wifi, self.console_a])
+        self.assertEqual(result["reason"], "ip_updated")
+        self.assertEqual(updates[0]["data"]["ps4_host"], "192.0.2.150")
+        self.assertEqual(self.searches, ["192.0.2.150"])
+
+    def test_wifi_mac_at_an_ip_that_isnt_this_console(self):
+        # the network MAC came from the neighbour table: it may be a proxy's (a Wi-Fi extender's) for another device
+        wifi = DhcpEntry("B", "192.0.2.30", CONSOLE_B_MAC, net_mac=CONSOLE_B_WIFI_MAC)
+        for answer in (None, ddp_reply(CONSOLE_A_MAC), types.SimpleNamespace(code=200, headers={})):
+            with self.subTest(answer=answer):
+                self.ddp, self.searches = answer, []
+                result, updates = self.dhcp("192.0.2.150", CONSOLE_B_WIFI_MAC, [wifi, self.console_a])
+                self.assertEqual((result["reason"], updates), ("not_verified", []))
+                self.assertEqual(self.searches, ["192.0.2.150"] * cf._VERIFY_TRIES)
+
+    def test_console_still_starting_answers_on_a_later_try(self):
+        wifi = DhcpEntry("B", "192.0.2.30", CONSOLE_B_MAC, net_mac=CONSOLE_B_WIFI_MAC)
+        answers = iter([None, OSError("unreachable"), ddp_reply(CONSOLE_B_MAC)])
+
+        async def search(host):
+            self.searches.append(host)
+            answer = next(answers)
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        cf.async_search = search
+        result, _ = self.dhcp("192.0.2.150", CONSOLE_B_WIFI_MAC, [wifi, self.console_a])
+        self.assertEqual(result["reason"], "ip_updated")
+        self.assertEqual(len(self.searches), 3)
+
+    def test_entry_not_loaded_checks_first(self):
+        # no console info to tell the DDP MAC from a network MAC: the console has to answer
+        self.loaded = {"O": CONSOLE_A_MAC}
+        self.ddp = ddp_reply(CONSOLE_B_MAC)
+        result, _ = self.dhcp("192.0.2.150", CONSOLE_B_MAC)
+        self.assertEqual((result["reason"], self.searches), ("ip_updated", ["192.0.2.150"]))
+
     def test_manifest_and_strings(self):
         import json
         manifest = json.loads((COMP / "manifest.json").read_text())
         self.assertEqual(manifest["dhcp"], [{"registered_devices": True}])  # registered consoles only, no OUI match
         for name in ("strings.json", "translations/en.json"):
             aborts = json.loads((COMP / name).read_text())["config"]["abort"]
-            for reason in ("already_configured", "not_ps4_goldhen_console", "ip_updated"):
+            for reason in ("already_configured", "not_ps4_goldhen_console", "ip_updated", "not_verified"):
                 with self.subTest(file=name, reason=reason):
                     self.assertTrue(aborts.get(reason))
+            self.assertTrue(json.loads((COMP / name).read_text())["options"]["error"].get("host_in_use"))
 
 
 if __name__ == "__main__":

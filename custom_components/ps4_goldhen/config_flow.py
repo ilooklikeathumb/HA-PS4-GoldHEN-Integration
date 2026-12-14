@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import logging
 from typing import TYPE_CHECKING
@@ -30,7 +31,6 @@ from .const import (
     CONF_RP_KEY,
     CONF_ACCOUNT_ID,
     CONF_PIN,
-    DEFAULT_PS4_HOST,
     DEFAULT_BINLOADER_PORT,
     DEFAULT_FTP_PORT,
     TCP_PROBE_TIMEOUT,
@@ -47,12 +47,13 @@ _LOGGER = logging.getLogger(__name__)
 _PAIR_ERRORS = {"no_console", "resting", "no_search_reply", "wrong_pin", "invalid_account", "in_use", "no_reply"}
 
 
-def _schema(ps4_host: str = DEFAULT_PS4_HOST) -> vol.Schema:
-    """Return the config/options schema with the current host pre-filled.
+def _schema(ps4_host: str | None = None) -> vol.Schema:
+    """Return the config/options schema with `ps4_host` filled in: empty for a new console, the entry's host in
+    Configure, what was typed when the form comes back with an error.
 
     No port fields: GoldHEN's FTP (2121) and BinLoader (9090) ports are fixed. An entry keeps the ports stored in it.
     """
-    return vol.Schema({vol.Required(CONF_PS4_HOST, default=ps4_host): str})
+    return vol.Schema({vol.Required(CONF_PS4_HOST, description={"suggested_value": ps4_host}): str})
 
 
 def _wake_schema(options: dict) -> vol.Schema:
@@ -154,6 +155,30 @@ class _PairSteps:
         )
 
 
+_VERIFY_TRIES = 6    # DDP searches before a new IP counts as not this console
+_VERIFY_GAP = 10.0   # s between them, so a console that's still starting has time to answer
+
+
+async def _answers_as(ip: str, macs: set[str]) -> bool:
+    """True once the PS4 at `ip` answers DDP with a host-id among `macs`, the MACs on its device."""
+    for attempt in range(_VERIFY_TRIES):
+        if attempt:
+            await asyncio.sleep(_VERIFY_GAP)
+        reply = None
+        with contextlib.suppress(OSError):
+            reply = await async_search(ip)
+        host_id = (reply.headers.get("host-id") or "").strip() if reply is not None else ""
+        if host_id and dr.format_mac(host_id) in macs:
+            return True
+    return False
+
+
+def _ddp_mac(hass, entry_id: str) -> str | None:
+    """The console's own MAC (DDP host-id) as its loaded entry has it; None if the entry isn't loaded."""
+    data = hass.data.get(DOMAIN, {}).get(entry_id) or {}
+    return (data.get("console_info") or {}).get("info", {}).get("mac")
+
+
 def _is_ip(host: str) -> bool:
     try:
         ipaddress.ip_address(host)
@@ -239,7 +264,7 @@ class PS4GoldHENConfigFlow(_PairSteps, config_entries.ConfigFlow, domain=DOMAIN)
 
         return self.async_show_form(
             step_id="user",
-            data_schema=_schema(),
+            data_schema=_schema(user_input[CONF_PS4_HOST] if user_input else None),
             errors=errors,
         )
 
@@ -261,29 +286,35 @@ class PS4GoldHENConfigFlow(_PairSteps, config_entries.ConfigFlow, domain=DOMAIN)
         """A set-up console showed up at a new IP → move its entry there.
 
         HA's DHCP watcher calls this for consoles whose device carries their MAC (manifest `registered_devices`;
-        console_info puts the MAC there from DDP). It runs for every sighting, each HA start included, so the
-        usual outcome is a quiet abort with no network traffic. Hostnames typed in setup are left alone.
+        console_info puts the MACs there: DDP's host-id, plus the network MAC of a console on Wi-Fi). It runs for
+        every sighting, each HA start included, so the usual outcome is a quiet abort with no network traffic.
+        Hostnames typed in setup are left alone. A sighting of the network MAC moves the entry only once the PS4 at
+        the new IP answers DDP as this console: that MAC came from the neighbour table, so it may be a proxy's.
         """
         mac = dr.format_mac(discovery_info.macaddress)
         ip = discovery_info.ip
         registry = dr.async_get(self.hass)
         entries = self._async_current_entries(include_ignore=False)
         # Not async_get_device(identifiers=…): deprecated in HA 2026.10, gone in 2027.8
-        entry = next(
+        match = next(
             (
-                e for e in entries
-                if any(
-                    (DOMAIN, e.entry_id) in device.identifiers and (dr.CONNECTION_NETWORK_MAC, mac) in device.connections
-                    for device in dr.async_entries_for_config_entry(registry, e.entry_id)
-                )
+                (e, device)
+                for e in entries
+                for device in dr.async_entries_for_config_entry(registry, e.entry_id)
+                if (DOMAIN, e.entry_id) in device.identifiers and (dr.CONNECTION_NETWORK_MAC, mac) in device.connections
             ),
             None,
         )
-        if entry is None:
+        if match is None:
             return self.async_abort(reason="not_ps4_goldhen_console")
+        entry, device = match
         old = entry.data.get(CONF_PS4_HOST, "")
         if old == ip or not _is_ip(old) or any(e.data.get(CONF_PS4_HOST) == ip for e in entries):
             return self.async_abort(reason="already_configured")
+        macs = {value for kind, value in device.connections if kind == dr.CONNECTION_NETWORK_MAC}
+        if mac != _ddp_mac(self.hass, entry.entry_id) and not await _answers_as(ip, macs):
+            _LOGGER.info("MAC %s took %s, but no PS4 answered there as the console at %s; its entry stays", mac, ip, old)
+            return self.async_abort(reason="not_verified")
 
         _LOGGER.info("PS4 %s moved from %s to %s (DHCP); updating its entry", mac, old, ip)
         updates = {}
@@ -316,9 +347,15 @@ class PS4GoldHENOptionsFlow(_PairSteps, config_entries.OptionsFlow):
             ftp_port = current.get(CONF_FTP_PORT, DEFAULT_FTP_PORT)
             binloader_port = current.get(CONF_BINLOADER_PORT, DEFAULT_BINLOADER_PORT)
 
+            old = current.get(CONF_PS4_HOST, "")
+            others = [
+                e for e in self.hass.config_entries.async_entries(DOMAIN) if e.entry_id != self._config_entry.entry_id
+            ]
             # probe FTP only when the target changed — saving a wake key while the PS4 rests must work
-            moved = (host, ftp_port) != (current.get(CONF_PS4_HOST), current.get(CONF_FTP_PORT, DEFAULT_FTP_PORT))
-            if moved and not await _tcp_reachable(host, ftp_port):
+            moved = (host, ftp_port) != (old, current.get(CONF_FTP_PORT, DEFAULT_FTP_PORT))
+            if host != old and any(host in (e.data.get(CONF_PS4_HOST), e.unique_id) for e in others):
+                errors["base"] = "host_in_use"
+            elif moved and not await _tcp_reachable(host, ftp_port):
                 errors["base"] = "ftp_not_reachable"
 
             options = {k: v for k, v in self._config_entry.options.items() if k not in (CONF_REGIST_KEY, CONF_WAKE_ENTITY)}
@@ -334,10 +371,17 @@ class PS4GoldHENOptionsFlow(_PairSteps, config_entries.OptionsFlow):
                 options.pop(CONF_RP_KEY, None)
 
             if not errors:
+                # same rules as the DHCP follow: a renamed entry keeps its name, a unique ID that is the old host
+                # follows it (setup refuses a host that is already some entry's unique ID)
+                updates = {}
+                if host != old and self._config_entry.title == f"PS4 GoldHEN ({old})":
+                    updates["title"] = f"PS4 GoldHEN ({host})"
+                if host != old and self._config_entry.unique_id == old:
+                    updates["unique_id"] = host
                 # data + options in ONE update = one reload
                 self.hass.config_entries.async_update_entry(
                     self._config_entry,
-                    title=f"PS4 GoldHEN ({host})",
+                    **updates,
                     data={
                         CONF_PS4_HOST: host,
                         CONF_BINLOADER_PORT: binloader_port,
@@ -351,7 +395,9 @@ class PS4GoldHENOptionsFlow(_PairSteps, config_entries.OptionsFlow):
 
         return self.async_show_form(
             step_id="settings",
-            data_schema=_schema(ps4_host=current.get(CONF_PS4_HOST, DEFAULT_PS4_HOST)).extend(_wake_schema(self._config_entry.options).schema),
+            data_schema=_schema(
+                user_input[CONF_PS4_HOST] if user_input else current.get(CONF_PS4_HOST)
+            ).extend(_wake_schema(self._config_entry.options).schema),
             errors=errors,
         )
 

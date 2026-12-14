@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.6.0
+
+### Added
+
+- **Pictures on the Payloads tab.** Put an image with the same name next to a payload in `/config/ps4/payloads`
+  (`Linux-1gb.bin` + `Linux-1gb.png`; PNG, JPG or WebP, up to 1 MB) and it shows on that payload's tile. Payloads
+  without one get a plain icon instead of the GoldHEN logo.
+
+### Changed
+
+- **The Payloads tab is easier to scan.** Each tile shows the name without the extension, then the type and size
+  (`BIN · 21 KB`); the tiles are the size of the Content tab's, three a row on a phone. The auto-refresh label is gone
+  (the list still updates every few seconds) and the tab says where payloads and their pictures go.
+- **A link in `/config/ps4/payloads` that leads outside the folder isn't listed.** `send_payload` already refused it.
+- **The Marketplace and HACS list it as PS4 GoldHEN**, the name the Add integration list shows. The README now covers
+  the Marketplace's Connect GitHub step, updating, and removing the integration.
+
+### Fixed
+
+- **Removing the integration takes its sidebar panel with it.** Deleting or disabling the last console left the
+  PS4 GoldHEN link in the sidebar; after an uninstall it opened a broken page until HA restarted.
+- **HA follows a console on Wi-Fi to a new IP address.** HA only knew the console's wired MAC, which the console
+  reports even on Wi-Fi, so a Wi-Fi console that got a new address kept the old one in HA. HA now also keeps the MAC
+  the console uses on the network, and moves the entry once the console answers at the new address. As before, HA
+  and the console must be on the same network.
+- **The setup form's IP field starts empty.** It held the text `192.168.x.x`, which had to be deleted first. After
+  an error, the form keeps what you typed.
+- **Saving in Configure keeps a renamed entry's name.** A new IP there now also moves the entry's unique ID, so
+  setup refuses that console at its new address instead of adding it twice. An IP another entry uses is refused.
+
 ## 1.5.0
 
 ### Removed

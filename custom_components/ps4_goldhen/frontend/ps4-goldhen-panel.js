@@ -43,7 +43,10 @@ class PS4GoldHENPanel extends HTMLElement {
 
     // BinLoader state
     this._payloads = [];
+    this._payloadItems = [];  // [{name, size, picture}]: picture = the picture's version, null without one
     this._payloadDir = "";
+    this._plPics = new Map();  // payload name → {v, url}; url "" = that version couldn't be read
+    this._plPicLoading = new Set();
     this._binStatus = "";
     this._plConfirm = null;  // the send dialog, {payload, target: {host}}
     this._payloadFilter = "";
@@ -340,22 +343,56 @@ class PS4GoldHENPanel extends HTMLElement {
     if (!this._hass) return;
     try {
       const resp = await this._hass.callWS({ type: "ps4_goldhen/list_payloads" });
-      const next = resp.payloads || [];
+      const items = Array.isArray(resp.items)
+        ? resp.items
+        : (resp.payloads || []).map((name) => ({ name, size: null, picture: null }));
       this._payloadDir = resp.payload_dir || "";
 
       // Only re-render if list actually changes (keeps UI smoother on auto-refresh)
-      const a = JSON.stringify(this._payloads);
-      const b = JSON.stringify(next);
-      this._payloads = next;
+      const changed = JSON.stringify(this._payloadItems) !== JSON.stringify(items);
+      this._payloadItems = items;
+      this._payloads = items.map((i) => i.name);
 
-      if (a !== b && this._tab === "binloader") {
+      if (changed && this._tab === "binloader") {
         this._render();
       }
+      this._loadPayloadPictures();
     } catch (e) {
       this._payloads = [];
+      this._payloadItems = [];
       this._payloadDir = "";
       this._binStatus = `Failed to list payloads: ${e.message || e}`;
     }
+  }
+
+  // The pictures not fetched yet at their listed version, one call each; a failed one isn't asked again until the
+  // file changes. A picture arrives as a data: URL over the panel's own connection, so <img> needs no signed path.
+  async _loadPayloadPictures() {
+    const listed = new Set(this._payloadItems.map((i) => i.name));
+    for (const name of [...this._plPics.keys()]) if (!listed.has(name)) this._plPics.delete(name);
+    const want = this._payloadItems.filter((i) =>
+      i.picture && this._plPics.get(i.name)?.v !== i.picture && !this._plPicLoading.has(i.name));
+    if (!want.length) return;
+    await Promise.all(want.map(async (i) => {
+      this._plPicLoading.add(i.name);
+      try {
+        const r = await this._hass.callWS({ type: "ps4_goldhen/payload_picture", payload: i.name });
+        const ok = typeof r?.url === "string" && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(r.url);
+        this._plPics.set(i.name, { v: r?.version || i.picture, url: ok ? r.url : "" });
+      } catch (e) {
+        this._plPics.set(i.name, { v: i.picture, url: "" });
+      } finally {
+        this._plPicLoading.delete(i.name);
+      }
+    }));
+    if (this._tab === "binloader") this._render();
+  }
+
+  _plSize(bytes) {
+    if (typeof bytes !== "number" || bytes < 0) return "";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   }
 
   _startPayloadAutoRefresh() {
@@ -2596,7 +2633,11 @@ class PS4GoldHENPanel extends HTMLElement {
 
         /* Payload grid */
         .payload-toolbar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-top:8px; }
-        .payload-grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap:10px; margin-top:12px; }
+        .pl-grid { margin-top:12px; }
+        .pl-hint { margin-top:8px; line-height:1.5; }
+        .pl-hint code { font-size:12px; padding:1px 4px; border-radius:4px; background:var(--secondary-background-color); white-space:nowrap; }
+        #payload-filter { flex:1 1 200px; min-width:0; }
+        .pl-art img { object-fit:contain; }
         .payload-card { border:1px solid var(--divider-color); border-radius:10px; overflow:hidden; background:var(--card-background-color); }
         .payload-btn { width:100%; padding:0; border:none; background:transparent; color:inherit; cursor:pointer; display:flex; flex-direction:column; align-items:stretch; }
         .payload-btn:hover { background:var(--secondary-background-color); }
@@ -3119,51 +3160,50 @@ class PS4GoldHENPanel extends HTMLElement {
     `;
   }
 
+  // a tile per payload: its picture (a file of the same name next to it) or a plain chip icon, the name without the
+  // extension, then type + size
+  _plCard(item) {
+    const esc = (v) => this._escapeHtml(v);
+    const dot = item.name.lastIndexOf(".");
+    const stem = dot > 0 ? item.name.slice(0, dot) : item.name;
+    const kind = dot > 0 ? item.name.slice(dot + 1).toUpperCase() : "";
+    const pic = item.picture ? this._plPics.get(item.name)?.url || "" : "";
+    const sub = [kind, this._plSize(item.size)].filter(Boolean).join(" · ");
+    return `
+      <div class="payload-card gm-card">
+        <button class="payload-btn" data-payload="${esc(item.name)}" title="${esc(item.name)}">
+          <div class="gm-art pl-art">${pic ? `<img src="${esc(pic)}" alt="">` : `<ha-icon icon="mdi:chip"></ha-icon>`}</div>
+          <div class="payload-name"><span class="gm-name">${esc(stem)}</span><span class="muted gm-sub">${esc(sub)}</span></div>
+        </button>
+      </div>`;
+  }
+
   _renderBinLoader() {
     const filter = (this._payloadFilter || "").trim().toLowerCase();
-    const payloads = (this._payloads || []).filter((p) => {
-      if (!filter) return true;
-      return String(p).toLowerCase().includes(filter);
-    });
+    const items = (this._payloadItems || []).filter((i) => !filter || String(i.name).toLowerCase().includes(filter));
+    const dir = this._escapeHtml(this._payloadDir || "/config/ps4/payloads");
 
     return html`
       <div class="card">
-        <h3>Payloads (tap one to send it)</h3>
+        <h3>Payloads</h3>
 
         <div class="payload-toolbar">
+          <input id="payload-filter" type="search" placeholder="Filter payloads..." value="${this._escapeHtml(this._payloadFilter || "")}">
           <button class="btn" id="btn-refresh-payloads">Refresh</button>
-          <input id="payload-filter" type="search" placeholder="Filter payloads..." value="${this._payloadFilter || ""}" style="min-width:220px;">
-          <span class="pill">Auto-refresh: ${Math.round(this._payloadAutoRefreshMs / 1000)}s</span>
         </div>
 
-        <div class="muted" style="margin-top:8px;">
-          Payload directory on HA: ${this._escapeHtml(this._payloadDir || "(unknown)")}
+        <div class="muted pl-hint">
+          Tap a payload to send it to the selected PS4. They come from <code>${dir}</code> on HA.<br>
+          A picture with the same name shows on its tile: <code>Linux-1gb.bin</code> → <code>Linux-1gb.png</code>
+          (PNG, JPG or WebP, up to 1 MB).
         </div>
 
-        <div id="payload-grid" class="payload-grid">
-          ${payloads.length
-            ? payloads
-                .map((p) => {
-                  const name = this._escapeHtml(p);
-                  return `
-                    <div class="payload-card">
-                      <button class="payload-btn" data-payload="${name}">
-                        <div class="payload-imgwrap">
-                          <img src="/api/ps4_goldhen/frontend/goldhen_logo.png" alt="">
-                        </div>
-                        <div class="payload-name">${name}</div>
-                        <div class="payload-sendrow">
-                          <span class="muted">Send</span>
-                          <span class="pill">BIN/ELF</span>
-                        </div>
-                      </button>
-                    </div>
-                  `;
-                })
-                .join("")
-            : this._payloads?.length
+        <div id="payload-grid" class="gm-grid pl-grid">
+          ${items.length
+            ? items.map((i) => this._plCard(i)).join("")
+            : this._payloadItems?.length
               ? `<div class="muted">No payload matches the filter.</div>`
-              : `<div class="muted">No payloads yet. Put a .bin or .elf in ${this._escapeHtml(this._payloadDir || "/config/ps4/payloads")}.</div>`}
+              : `<div class="muted">No payloads yet. Put a .bin or .elf in ${dir}.</div>`}
         </div>
       </div>
 

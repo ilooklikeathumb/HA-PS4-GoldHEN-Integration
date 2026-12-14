@@ -93,15 +93,19 @@ async function main() {
   p._plConfirm = null;
 
   // payload names, the folder and the status line are escaped
-  p._payloads = ['a<b>.bin'];
+  p._payloadItems = [{name: 'a<b>.bin', size: 21255, picture: null}];
   p._payloadDir = '/config/<ps4>';
   p._binStatus = 'Send failed: <x>';
+  p._payloadFilter = '"><i>';
+  out = render();
+  assert.match(out, /value="&quot;&gt;&lt;i&gt;"/, 'the filter box value is escaped');
+  p._payloadFilter = '';
   out = render();
   assert.match(out, /data-payload="a&lt;b&gt;\.bin"/);
-  assert.match(out, /<div class="payload-name">a&lt;b&gt;\.bin<\/div>/);
+  assert.match(out, /<span class="gm-name">a&lt;b&gt;<\/span><span class="muted gm-sub">BIN · 21 KB<\/span>/);
   assert.match(out, /\/config\/&lt;ps4&gt;/);
   assert.match(out, /Send failed: &lt;x&gt;/);
-  assert.doesNotMatch(out, /a<b>|<ps4>|<x>/);
+  assert.doesNotMatch(out, /a<b>|<ps4>|<x>|<i>/);
   console.log('PASS: payload send asks first (firmware shown / unknown), Cancel sends nothing, Send anyway sends once');
 }
 main().catch((e) => { console.error(e); process.exitCode = 1; });

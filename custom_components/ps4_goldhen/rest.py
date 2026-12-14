@@ -25,7 +25,7 @@ from .ddp import async_search
 
 _LOGGER = logging.getLogger(__name__)
 
-# Never in /config/ps4/payloads: a send from the panel's list there skips the checks below
+# Kept inside the integration, not in /config/ps4/payloads: a send from the panel's list there skips the checks below
 REST_PAYLOAD = Path(__file__).parent / "rest_payload" / "rest-mode.elf"
 
 # ps4-payload-dev/sdk v0.9 README, "Working firmwares": the checked (confirmed) ones only

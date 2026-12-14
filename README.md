@@ -37,7 +37,7 @@ Every entity and panel tab in detail: [Using it](docs/USAGE.md).
   FTP and BinLoader: GoldHEN menu → **Server Settings** → **Enable FTP** / **Enable BinLoader**. The klog server
   starts on its own; GoldHEN's on-screen klog option isn't needed. Rest mode keeps
   GoldHEN loaded; a full power-off unloads it until you load it again.
-- Home Assistant on the same LAN (tested with 2026.10). If HA and the PS4 are on different VLANs, allow HA → PS4 on
+- Home Assistant on the same LAN (tested with 2026.12). If HA and the PS4 are on different VLANs, allow HA → PS4 on
   TCP 2121 (plus FTP's passive data ports), 3232, 9090 and 9295, and UDP 987 and 9295.
 - For **wake from rest**: on the PS4, *Settings → Power Saving Settings → Set Features Available in Rest Mode* → turn on
   **Stay Connected to the Internet** and **Enable Turning On PS4 from Network**.
@@ -54,12 +54,23 @@ Every entity and panel tab in detail: [Using it](docs/USAGE.md).
 1. Click the button above: it opens the Marketplace on Home Assistant 2026.11 and newer, HACS on older versions.
    In HACS you can also add it by hand: ⋮ → **Custom repositories** → paste this repository's URL, type
    **Integration** → Add.
-2. Download **PS4 GoldHEN**. HACS needs a restart of Home Assistant afterwards; the Marketplace loads a first install
-   without one.
+2. The Marketplace may ask you to **Connect GitHub** first: it shows a code to enter at github.com/login/device. If
+   it then says the Marketplace isn't loaded, click **Retry**, then **Add**.
+3. Install **PS4 GoldHEN** (**Download** in HACS). HACS needs a restart of Home Assistant afterwards; the
+   Marketplace loads a first install without one and opens the setup.
+
+The buttons in this README go through my.home-assistant.io, which remembers your Home Assistant's address. A new
+Home Assistant install can answer on port 80 instead of 8123: if a button's page can't reach it, change that
+address (the pencil icon on the page) to the one your browser uses for Home Assistant.
 
 ### Manual
 
 Copy `custom_components/ps4_goldhen` into your HA config's `custom_components` folder and restart Home Assistant.
+
+### Updating
+
+Updates show in **Settings** like any other. After one, reload any open Home Assistant tab so the sidebar panel
+loads the new version.
 
 ### Coming from Tech-Morph's version
 
@@ -108,6 +119,15 @@ needed. After pairing, the media player's **Turn on** wakes the PS4 from rest mo
    off, then turn it on from HA.
 
 Pairing failed, or Turn on does nothing? See [Troubleshooting](docs/TROUBLESHOOTING.md).
+
+## Remove it
+
+1. Delete each console: **Settings → Devices & services → PS4 GoldHEN** → the entry's ⋮ → **Delete**. Its pairing
+   goes with it, so adding the console back means pairing again.
+2. Uninstall it in the Marketplace or HACS. The Marketplace refuses while a console is still set up.
+3. Your files stay: save backups in `/share/PS4 Saves`, synced screenshots in the media folder's
+   `PS4 Screenshots`, and the `/config/ps4` folder (your payloads and a game-list cache). Delete them if you don't
+   want them.
 
 ## More
 

@@ -1,5 +1,5 @@
 """Firmware, hardware model and serial on the device page (no Console ID: payloads get a masked IDPS).
-The MAC from DDP `host-id` as the device's network connection.
+The MAC from DDP `host-id` as the device's network connection, plus a Wi-Fi console's MAC from the neighbour table.
 
 Runs the real console_info.py against minimal HA stand-ins (no HA install needed); DDP, the payload send, the
 device registry and .storage are faked. Model string verbatim from an 11.00 Pro's live probe.
@@ -10,6 +10,7 @@ import logging
 from pathlib import Path
 import re
 import sys
+import tempfile
 import types
 import unittest
 from unittest.mock import patch
@@ -31,12 +32,14 @@ class HomeAssistantError(Exception):
 
 
 class DeviceRegistry:
-    """get_or_create merges connections, like HA's; update with new_connections replaces them."""
+    """get_or_create merges connections, like HA's; update with new_connections replaces them. A connection in
+    `elsewhere` belongs to another device: HA refuses it (DeviceConnectionCollisionError, a HomeAssistantError)."""
 
     def __init__(self):
         self.calls = []
         self.updates = []
         self.connections = set()
+        self.elsewhere = set()
 
     def async_get_or_create(self, **kwargs):
         self.calls.append(kwargs)
@@ -44,6 +47,8 @@ class DeviceRegistry:
         return types.SimpleNamespace(id="D1", connections=set(self.connections))
 
     def async_update_device(self, device_id, new_connections):
+        if new_connections & self.elsewhere:
+            raise HomeAssistantError("Connections already registered with another device")
         self.updates.append(new_connections)
         self.connections = set(new_connections)
 
@@ -126,6 +131,18 @@ LINE = f"<118>ps4_goldhen console-info: model={MODEL};serial={SERIAL}"
 OLD_LINE = LINE + ";idps=00000001018402130000000000000001"
 HOST_ID = "00005E005301"  # an 11.00 Pro's DDP host-id (DDP SRCH)
 MAC = "00:00:5e:00:53:01"
+WIFI_MAC = "00:00:5e:00:53:11"  # the same console's Wi-Fi MAC (DDP still says the wired one)
+TMP = tempfile.TemporaryDirectory()
+ARP_HEAD = "IP address       HW type     Flags       HW address            Mask     Device\n"
+
+
+def neighbours(*rows):
+    """A /proc/net/arp with these (ip, mac[, flags]) rows; the module reads it instead of the host's."""
+    path = Path(TMP.name) / "arp"
+    path.write_text(ARP_HEAD + "".join(
+        f"{row[0]:<16} 0x1         {row[2] if len(row) > 2 else '0x2':<11} {row[1]:<21} *        eth0\n" for row in rows
+    ))
+    console_info._NEIGHBOURS = path
 
 SEARCHES = []
 REPLY = {"value": None}
@@ -189,6 +206,7 @@ def make_hass(power="on", title_id=None, connected=True):
     hass = types.SimpleNamespace(
         data={const.DOMAIN: {"E1": data}},
         config_entries=types.SimpleNamespace(async_get_entry=lambda eid: entry if eid == "E1" else None),
+        async_add_executor_job=lambda fn, *args: asyncio.get_running_loop().run_in_executor(None, fn, *args),
     )
     return hass, entry, data
 
@@ -197,6 +215,8 @@ def reset():
     REGISTRY.calls.clear()
     REGISTRY.updates.clear()
     REGISTRY.connections = set()
+    REGISTRY.elsewhere = set()
+    console_info._NEIGHBOURS = Path(TMP.name) / "no-table"  # never the test machine's own table
     SAVED.clear()
     SENDS.clear()
     SEARCHES.clear()
@@ -251,6 +271,25 @@ class ParseTests(unittest.TestCase):
             with self.subTest(host_id=bad):
                 self.assertIsNone(console_info.mac_of(reply(host_id=bad)))
         self.assertIsNone(console_info.mac_of(None))
+
+    def test_neighbour_mac(self):
+        table = ARP_HEAD + (
+            "192.0.2.1        0x1         0x2         00:00:5E:00:53:11     *        eth0\n"
+            "192.0.2.2        0x1         0x0         00:00:00:00:00:00     *        eth0\n"
+            "192.0.2.3        0x1         0x0         00:00:5e:00:53:13     *        eth0\n"
+            "192.0.2.4        0x1         0x6         00:00:5e:00:53:14     *        eth0\n"
+            "192.0.2.5        0x1         0x2         00:00:5e:00:53:99     *        eth0\n"
+            "192.0.2.6        0x1         0x2         00:00:5e:00:53:99     *        eth0\n"
+            "garbage\n"
+        )
+        self.assertEqual(console_info.neighbour_mac(table, "192.0.2.1"), WIFI_MAC)  # HA's MAC format
+        self.assertEqual(console_info.neighbour_mac(table, "192.0.2.4"), "00:00:5e:00:53:14")  # resolved + permanent
+        self.assertIsNone(console_info.neighbour_mac(table, "192.0.2.2"))  # incomplete
+        self.assertIsNone(console_info.neighbour_mac(table, "192.0.2.3"))  # not resolved
+        self.assertIsNone(console_info.neighbour_mac(table, "192.0.2.5"))  # one MAC for two IPs: a proxy
+        self.assertIsNone(console_info.neighbour_mac(table, "192.0.2.9"))  # another network: no entry
+        self.assertIsNone(console_info.neighbour_mac(table, "192.0.2.10"))  # a prefix isn't a match
+        self.assertIsNone(console_info.neighbour_mac("", "192.0.2.1"))
 
 
 class LineTests(unittest.TestCase):
@@ -506,6 +545,52 @@ class MacTests(unittest.TestCase):
         finally:
             console_info.async_search = fake_search
         self.assertEqual(SAVED, {})
+
+    def test_wifi_console_gets_its_network_mac_too(self):
+        # on Wi-Fi the console asks DHCP with its Wi-Fi MAC; HA's DHCP watcher only knows MACs on the device
+        neighbours(("192.0.2.1", WIFI_MAC.upper()))
+        hass, entry, data = make_hass()
+        self.run_setup(hass, entry)
+        self.assertEqual(REGISTRY.connections, {("mac", MAC), ("mac", WIFI_MAC)})
+        self.assertEqual(SAVED[f"{const.DOMAIN}.console_info.E1"]["net_mac"], WIFI_MAC)
+        self.assertEqual(REGISTRY.calls[-1]["connections"], {("mac", MAC)})  # get_or_create: the DDP MAC only
+
+    def test_wired_console_adds_nothing(self):
+        neighbours(("192.0.2.1", MAC))
+        hass, entry, data = make_hass()
+        self.run_setup(hass, entry)
+        self.assertEqual(REGISTRY.connections, {("mac", MAC)})
+        self.assertNotIn("net_mac", data["console_info"]["info"])
+
+    def test_network_mac_kept_when_the_table_has_no_entry(self):
+        # back on the cable, or HA can't see the table: a later switch back to Wi-Fi still follows
+        Store.loaded = {f"{const.DOMAIN}.console_info.E1": {"mac": MAC, "net_mac": WIFI_MAC}}
+        hass, entry, data = make_hass()
+        self.run_setup(hass, entry)
+        self.assertEqual(REGISTRY.connections, {("mac", MAC), ("mac", WIFI_MAC)})
+
+    def test_console_swap_drops_the_old_network_mac(self):
+        Store.loaded = {f"{const.DOMAIN}.console_info.E1": {"mac": MAC, "net_mac": WIFI_MAC}}
+        REPLY["value"] = reply(host_id="00005E005302")
+        hass, entry, data = make_hass()
+        self.run_setup(hass, entry)
+        self.assertEqual(REGISTRY.connections, {("mac", "00:00:5e:00:53:02")})
+        self.assertNotIn("net_mac", SAVED[f"{const.DOMAIN}.console_info.E1"])
+
+    def test_network_mac_on_another_device_left_out(self):
+        # HA refuses a MAC another device already has (DeviceConnectionCollisionError); the DDP MAC still lands
+        neighbours(("192.0.2.1", WIFI_MAC))
+        REGISTRY.elsewhere = {("mac", WIFI_MAC)}
+        hass, entry, data = make_hass()
+        self.run_setup(hass, entry)
+        self.assertEqual(REGISTRY.connections, {("mac", MAC)})
+
+    def test_no_reply_reads_no_table(self):
+        neighbours(("192.0.2.1", WIFI_MAC))
+        REPLY["value"] = None
+        hass, entry, data = make_hass()
+        self.run_setup(hass, entry)
+        self.assertEqual(data["console_info"]["info"], {})
 
     def test_klog_connect_also_fills_the_mac(self):
         Store.loaded = {f"{const.DOMAIN}.console_info.E1": {"model": MODEL, "serial": SERIAL, "mac": MAC}}

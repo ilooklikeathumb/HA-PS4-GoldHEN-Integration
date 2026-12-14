@@ -45,7 +45,7 @@ from .const import DOMAIN, POWER_ON, SENSOR_FAN_THRESHOLD
 
 _LOGGER = logging.getLogger(__name__)
 
-# Never in /config/ps4/payloads: a send from the panel's list there skips the checks
+# Kept inside the integration, not in /config/ps4/payloads: a send from the panel's list there skips the checks
 FAN_PAYLOAD = Path(__file__).parent / "fan_payload" / "ps4-fan.elf"
 _MARKER = b"PS4GH_FAN_THR__\x00"
 LINE_MARKER = "ps4_goldhen fan:"
@@ -69,7 +69,7 @@ def build_payload(elf: bytes, threshold: int) -> bytes:
     if not MIN_THRESHOLD <= threshold <= MAX_THRESHOLD:
         raise HomeAssistantError(f"Fan target must be {MIN_THRESHOLD}-{MAX_THRESHOLD} °C, not {threshold}")
     if elf.count(_MARKER) != 1:
-        raise HomeAssistantError("The bundled fan payload is damaged (marker not found once)")
+        raise HomeAssistantError("The built-in fan payload is damaged (marker not found once)")
     return elf.replace(_MARKER, str(threshold).encode().ljust(len(_MARKER), b"\0"))
 
 

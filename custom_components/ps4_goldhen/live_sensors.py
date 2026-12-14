@@ -43,7 +43,7 @@ from .const import DOMAIN, POWER_ON, SENSOR_CPU_TEMP, SENSOR_FAN_DUTY, SENSOR_FA
 
 _LOGGER = logging.getLogger(__name__)
 
-# Never in /config/ps4/payloads: a send from the panel's list there skips the checks
+# Kept inside the integration, not in /config/ps4/payloads: a send from the panel's list there skips the checks
 PAYLOAD_DIR = Path(__file__).parent / "sensors_payload"
 SENSORS_PAYLOAD = PAYLOAD_DIR / "ps4-sensors.elf"
 STOP_PAYLOAD = PAYLOAD_DIR / "ps4-sensors-stop.elf"

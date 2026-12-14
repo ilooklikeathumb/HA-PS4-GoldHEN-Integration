@@ -17,7 +17,6 @@ CONF_ACCOUNT_ID     = "account_id"   # base64 account ID of the pairing (pre-fil
 CONF_PIN            = "pin"          # Pair form field only, never stored
 
 # — Defaults ————————————————————————————————————————————————————————————————
-DEFAULT_PS4_HOST        = "192.168.x.x"
 DEFAULT_BINLOADER_PORT  = 9090
 DEFAULT_FTP_PORT        = 2121
 DEFAULT_KLOG_PORT       = 3232

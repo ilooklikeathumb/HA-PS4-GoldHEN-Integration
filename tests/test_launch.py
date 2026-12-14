@@ -144,7 +144,7 @@ class BuildPayloadTests(unittest.TestCase):
             with self.subTest(elf=elf), self.assertRaises(HomeAssistantError):
                 launch.build_payload(elf, "CUSA90001", close_first=False)
 
-    def test_bundled_elf_has_one_marker(self):
+    def test_built_in_elf_has_one_marker(self):
         self.assertEqual((COMP / "launch_payload" / "launch-app.elf").read_bytes().count(MARKER), 1)
 
 

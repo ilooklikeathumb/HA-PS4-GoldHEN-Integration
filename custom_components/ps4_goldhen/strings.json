@@ -56,7 +56,8 @@
     "abort": {
       "already_configured": "This PS4 is already set up.",
       "not_ps4_goldhen_console": "Not a PS4 set up in this integration.",
-      "ip_updated": "The PS4 moved to a new IP address; its entry now uses it."
+      "ip_updated": "The PS4 moved to a new IP address; its entry now uses it.",
+      "not_verified": "No PS4 answered at the new IP address as this console, so its entry keeps the old one."
     }
   },
   "options": {
@@ -106,6 +107,7 @@
     "error": {
       "ftp_not_reachable": "Cannot reach the PS4 FTP service. Check the IP, and that GoldHEN is loaded with FTP on.",
       "invalid_regist_key": "The regist key must be 8 hexadecimal characters (0-9, a-f).",
+      "host_in_use": "Another PS4 in this integration already uses this address.",
       "invalid_pin": "Enter the 8-digit number from the PS4's Add Device screen.",
       "invalid_account_id": "Not an account ID. Use base64 (12 characters ending in =), 16 hex characters, or the decimal number.",
       "pair_no_console": "No answer from the PS4. It must be on (not in rest mode) and reachable from Home Assistant.",

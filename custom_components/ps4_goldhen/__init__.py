@@ -19,7 +19,7 @@ from aiohttp import web
 import voluptuous as vol
 
 from homeassistant.components import panel_custom, websocket_api
-from homeassistant.components.frontend import StaticPathConfig
+from homeassistant.components.frontend import StaticPathConfig, async_remove_panel
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall, callback
@@ -29,6 +29,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
 from .payload_target import payload_path, payload_target
+from . import payload_files
 from .const import (
     DOMAIN,
     PLATFORMS,
@@ -89,7 +90,7 @@ _PANEL_SIDEBAR_ICON   = "mdi:sony-playstation"
 _PANEL_WEBCOMPONENT   = "ps4-goldhen-panel"
 
 _JS_STATIC_URL            = "/api/ps4_goldhen/frontend/ps4-goldhen-panel.js"
-_JS_MODULE_URL            = f"{_JS_STATIC_URL}?v=1.5.0"  # cache bust: change it with every panel change
+_JS_MODULE_URL            = f"{_JS_STATIC_URL}?v=1.6.0"  # cache bust: change it with every panel change
 _LOGO_STATIC_URL          = "/api/ps4_goldhen/frontend/goldhen_logo.png"
 
 _HOME_SCREEN_APP_ID = "NPXS20001"
@@ -191,18 +192,6 @@ def _global(hass: HomeAssistant) -> dict[str, Any]:
     return _ensure_domain_root(hass)["_global"]
 
 
-def _list_payloads_blocking(payload_dir: str) -> list[str]:
-    p = Path(payload_dir)
-    p.mkdir(parents=True, exist_ok=True)
-    hidden = {"linux.bin"}
-    return [
-        e.name for e in sorted(p.iterdir(), key=lambda e: e.name)
-        if e.is_file()
-        and e.name.lower() not in hidden
-        and e.suffix.lower() in (".bin", ".elf")
-    ]
-
-
 async def _register_frontend_and_panel_once(hass: HomeAssistant) -> None:
     g = _global(hass)
     if not g["frontend_registered"]:
@@ -238,6 +227,22 @@ async def _register_frontend_and_panel_once(hass: HomeAssistant) -> None:
             require_admin=True,  # admin-only panel
         )
         g["panel_registered"] = True
+
+
+@callback
+def _remove_panel_if_last(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Take the sidebar panel away when `entry` (being deleted or disabled) was the last console, so removing the
+    integration leaves no sidebar link to a page that is gone. A setup adds it back. The static paths stay: HA can't
+    unregister them, and they serve the same files after a reinstall."""
+    others = [
+        e for e in hass.config_entries.async_entries(DOMAIN, include_ignore=False, include_disabled=False)
+        if e.entry_id != entry.entry_id
+    ]
+    g = _global(hass)
+    if others or not g["panel_registered"]:
+        return
+    async_remove_panel(hass, _PANEL_URL_PATH)
+    g["panel_registered"] = False
 
 
 async def _send_bin_tcp(
@@ -1335,15 +1340,42 @@ async def ws_list_payloads(
     connection: websocket_api.ActiveConnection,
     msg: dict,
 ) -> None:
+    """`items` = [{name, size, picture}] (payload_files); `payloads` = the names alone, for a panel still open from an
+    older version."""
     try:
         items = await hass.async_add_executor_job(
-            _list_payloads_blocking, PAYLOAD_DIR
+            payload_files.list_payloads, PAYLOAD_DIR
         )
         connection.send_result(
-            msg["id"], {"payloads": items, "payload_dir": PAYLOAD_DIR}
+            msg["id"],
+            {"payloads": [i["name"] for i in items], "items": items, "payload_dir": PAYLOAD_DIR},
         )
     except Exception as err:
         connection.send_error(msg["id"], "list_error", str(err))
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): "ps4_goldhen/payload_picture", vol.Required("payload"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_payload_picture(
+    hass: HomeAssistant,
+    connection: websocket_api.ActiveConnection,
+    msg: dict,
+) -> None:
+    """A payload's picture as {payload, version, url} (a data: URL), over the panel's own admin connection."""
+    try:
+        found = await hass.async_add_executor_job(
+            payload_files.read_picture, PAYLOAD_DIR, msg["payload"]
+        )
+    except OSError as err:
+        connection.send_error(msg["id"], "read_error", str(err))
+        return
+    if found is None:
+        connection.send_error(msg["id"], "not_found", "This payload has no picture")
+        return
+    connection.send_result(msg["id"], {"payload": msg["payload"], **found})
 
 
 # ── Config entry setup ─────────────────────────────────────────────────────────
@@ -1475,6 +1507,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     if not g["ws_registered"]:
         websocket_api.async_register_command(hass, ws_list_entries)
         websocket_api.async_register_command(hass, ws_list_payloads)
+        websocket_api.async_register_command(hass, ws_payload_picture)
         from .websocket import async_setup as async_setup_websocket
         async_setup_websocket(hass)
         g["ws_registered"] = True
@@ -1673,11 +1706,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         _ensure_domain_root(hass).pop(entry.entry_id, None)
+        if entry.disabled_by:  # a reload keeps the panel; deleting goes through async_remove_entry
+            _remove_panel_if_last(hass, entry)
     return unload_ok
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """A deleted console takes its cached console info and covers with it."""
+    """A deleted console takes its cached console info and covers with it; the last one takes the panel."""
+    _remove_panel_if_last(hass, entry)
     await console_info.async_remove(hass, entry)
     await fan.async_remove(hass, entry)
     await screenshots.async_remove(hass, entry)  # settings + thumbnail cache (copies stay)

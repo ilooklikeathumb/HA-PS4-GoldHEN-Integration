@@ -6,7 +6,7 @@ reads `off`; the `power_state` attribute (on / rest / off) tells rest from fully
 answering (klog silent, no DDP reply: frozen) reads unknown, with the `not_responding` attribute true.
 Turn on sends Sony's DDP WAKEUP with the Remote Play regist key from the options, or presses the optional wake entity
 (e.g. a Bluetooth wake button) when the console is fully off or no key is set. Turn off puts the console into rest
-mode with the bundled rest payload (`rest.py`).
+mode with the built-in rest payload (`rest.py`).
 
 Rest logs every user out, so after a wake from rest the console sits on the choose-user screen. When the
 pairing's RP-Key is saved, turn on then logs the paired user in with a short Remote Play session
@@ -17,7 +17,7 @@ wake entity press (fully off: GoldHEN isn't running until someone loads it again
 The console's games and installed apps (from its app.db, `db.title_list`; built-in titles such as the Internet
 Browser stay out, and `play_media` refuses them) are the source list and the media browser (a cover grid in HA's Media panel: "Recently played" +
 "All games" + "Apps", and "Folders" = the logged-in user's home-screen folders, `db.folder_layout`). Picking one
-starts it with the bundled launch payload (`launch.py`): a game closes the running game first, an app never does (the
+starts it with the built-in launch payload (`launch.py`): a game closes the running game first, an app never does (the
 console asks on the TV if it has to).
 
 After turn on logged the user in, the game suspended by rest comes back (`launch.async_resume_suspended`),

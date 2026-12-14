@@ -43,7 +43,7 @@ from .rest import async_payload_preflight
 
 _LOGGER = logging.getLogger(__name__)
 
-# Never in /config/ps4/payloads: a send from the panel's list there skips the checks below
+# Kept inside the integration, not in /config/ps4/payloads: a send from the panel's list there skips the checks below
 LAUNCH_PAYLOAD = Path(__file__).parent / "launch_payload" / "launch-app.elf"
 
 # right after a wake GoldHEN's BinLoader isn't listening yet (9090 refused a connect 1 s after
@@ -67,7 +67,7 @@ def build_payload(
     if close_only and (title_id is None or title_id.startswith(_SYSTEM_PREFIX)):
         raise HomeAssistantError("Close takes the title ID of a game or app")
     if elf.count(_MARKER) != 1:
-        raise HomeAssistantError("The bundled launch payload is damaged (marker not found once)")
+        raise HomeAssistantError("The built-in launch payload is damaged (marker not found once)")
     flag = b"R" if resume_only else b"C" if close_only else b"K" if close_first else b"\0"
     slot = (title_id or "").encode().ljust(10, b"\0") + flag
     return elf.replace(_MARKER, slot.ljust(len(_MARKER), b"\0"))

@@ -64,7 +64,9 @@ def load_integration():
             websocket_api=api, panel_custom=SimpleNamespace()),
         "homeassistant.components.websocket_api": api,
         "homeassistant.components.button": module("homeassistant.components.button", ButtonEntity=Entity),
-        "homeassistant.components.frontend": module("homeassistant.components.frontend", StaticPathConfig=object),
+        "homeassistant.components.frontend": module(
+            "homeassistant.components.frontend", StaticPathConfig=object, async_remove_panel=lambda hass, path: None
+        ),
         "homeassistant.components.http": module("homeassistant.components.http", HomeAssistantView=object),
         "homeassistant.components.image": module("homeassistant.components.image", ImageEntity=Entity),
         "homeassistant.components.sensor": module("homeassistant.components.sensor",
