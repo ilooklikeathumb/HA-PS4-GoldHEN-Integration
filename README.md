@@ -1,8 +1,13 @@
 # PS4 GoldHEN for Home Assistant
 
-Control a GoldHEN PS4 from Home Assistant: see what's playing, wake it from rest mode, start and close
-games, put it to rest, read temperatures, set the fan, back up saves, pull screenshots and track play time. Everything
-runs on your LAN; no PSN account or cloud is needed.
+This integration makes a GoldHEN PS4 part of your smart home. Home Assistant reads the console's own log, so it knows
+the moment a game starts or ends or the console goes to rest. It handles what you'd otherwise pick up the controller
+for: waking the PS4, starting or closing a game, putting it to rest. It also handles jobs that usually take a PC, a USB
+stick or a separate app: setting the fan, backing up saves, copying screenshots, sending payloads.
+
+The PS4 becomes an ordinary Home Assistant device, so it works on dashboards and in automations like your lights or TV,
+for example to dim the lights when a game starts. It all runs on your home network: no PSN account, no cloud, no phone
+app.
 
 ![The PS4 GoldHEN panel in Home Assistant: the console's status and the homebrew apps on it](https://raw.githubusercontent.com/ilooklikeathumb/ha-ps4-goldhen/main/docs/images/panel-content.png)
 

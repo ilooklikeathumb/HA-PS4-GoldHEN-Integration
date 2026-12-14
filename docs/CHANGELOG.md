@@ -7,6 +7,7 @@
 - **A shorter README.** Coming from Tech-Morph's version and removing the integration are now in
   [docs/USAGE.md](USAGE.md), linked under More.
 - **A picture of the panel at the top of the README.**
+- **The README opens by saying what the integration is for.**
 
 ## 1.6.0
 
